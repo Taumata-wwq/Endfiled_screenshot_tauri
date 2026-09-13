@@ -60,12 +60,32 @@ fn main() {
                 "<unknown panic>".to_string()
             };
             log_line(&log_path, &format!("[main] PANIC: {}", msg));
-            log_line(&log_path, "[main] 按回车键退出...");
-            let _ = std::io::stdin().read_line(&mut String::new());
+            // GUI 进程无控制台，panic 详情必须用对话框呈现，否则用户只看到进程静默消失
+            show_error_dialog(&format!(
+                "程序发生内部错误，即将退出。\n\n{}\n\n详细信息已写入 zmd_debug.log",
+                msg
+            ));
         }
     }
 
     log_line(&log_path, "[main] 进程退出");
+}
+
+/// 弹出错误对话框（release GUI 进程下让启动期 panic 对用户可见）
+fn show_error_dialog(message: &str) {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let text = HSTRING::from(message);
+    let caption = HSTRING::from("终末地截图工具");
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(caption.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
+    }
 }
 
 // 写入日志行到文件（追加）和 stderr

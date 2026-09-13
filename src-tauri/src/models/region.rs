@@ -19,10 +19,6 @@ pub struct RegionConfig {
     pub capture_region_x: f64,
     /// 截图区域比例 Y（统一 0.648，大地图 0.388）
     pub capture_region_y: f64,
-    /// 截图偏移 Y（像素，默认 0）
-    pub capture_offset_y: i32,
-    /// 模板引用（如 "谷地-供能高地"）
-    pub template_ref: Option<String>,
     /// 目标宽度（用户输入，0次记录的源真值）
     pub target_w: i32,
     /// 目标高度（用户输入，0次记录的源真值）

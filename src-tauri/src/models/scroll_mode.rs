@@ -119,7 +119,6 @@ pub struct DerivedFromBase {
     pub drag_y: i32,
     pub overlap_x: f64,
     pub overlap_y: f64,
-    pub clamped: bool,
 }
 
 // 基础截图尺寸参数
@@ -212,7 +211,6 @@ pub fn derive_from_target(
         actual_rows, actual_cols,
         drag_x, drag_y,
         overlap_x, overlap_y,
-        clamped: false,
     })
 }
 
@@ -230,9 +228,7 @@ pub fn derive_all_counts_from_base(
     target_w: i32,
     target_h: i32,
     overlap_min: f64,
-    overlap_max: f64,
 ) -> Option<AllCountsResult> {
-    let _ = overlap_max;
     let mut counts = Vec::with_capacity(9);
 
     let k_arr = COUNT_K;
@@ -249,4 +245,73 @@ pub fn derive_all_counts_from_base(
     }
 
     Some(AllCountsResult { counts })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_scroll_count_valid() {
+        assert_eq!(parse_scroll_count("0次"), Some(0));
+        assert_eq!(parse_scroll_count("8次"), Some(8));
+        assert_eq!(parse_scroll_count("9次"), None);
+        assert_eq!(parse_scroll_count("abc次"), None);
+        assert_eq!(parse_scroll_count("次"), None);
+    }
+
+    /// 推导结果必须满足核心不变量：step ≤ 子图尺寸（重叠非负），
+    /// 且按 step 拼接出的总尺寸与 target 偏差 ≤ 每格 1px 的取整误差。
+    #[test]
+    fn derive_from_target_invariants() {
+        for (w, h) in [(6200, 6200), (7200, 7200), (9000, 9000), (10100, 10100)] {
+            for count in 0..=8 {
+                let d = derive_from_target(1920, 1080, &format!("{}次", count), w, h, 0.0)
+                    .unwrap_or_else(|| panic!("{}次 {}x{} 应可推导", count, w, h));
+                let step_x = ((d.img_w as f64 * (1.0 - d.overlap_x)).round()) as i32;
+                let step_y = ((d.img_h as f64 * (1.0 - d.overlap_y)).round()) as i32;
+                assert!(step_x > 0 && step_x <= d.img_w, "step_x 越界: {}", step_x);
+                assert!(step_y > 0 && step_y <= d.img_h, "step_y 越界: {}", step_y);
+                assert!(d.actual_cols >= 1 && d.actual_rows >= 1);
+                assert!(d.drag_x > 0 && d.drag_y > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn derive_from_target_rejects_too_small_target() {
+        // target 小于单张截图尺寸时无法覆盖
+        assert!(derive_from_target(1920, 1080, "0次", 100, 100, 0.0).is_none());
+    }
+
+    /// 滚动次数越大视野越大，覆盖同一区域所需网格应单调不增
+    #[test]
+    fn derive_all_counts_grid_monotonic() {
+        let all =
+            derive_all_counts_from_base(1920, 1080, 10100, 10100, 0.0).expect("应可推导");
+        assert_eq!(all.counts.len(), 9);
+        for i in 1..9 {
+            assert!(
+                all.counts[i].actual_cols <= all.counts[i - 1].actual_cols,
+                "cols 应随次数增加而不增"
+            );
+            assert!(
+                all.counts[i].actual_rows <= all.counts[i - 1].actual_rows,
+                "rows 应随次数增加而不增"
+            );
+        }
+    }
+
+    /// 基建区域 0次 推导值锚点：与种子数据生成共用同一算法，
+    /// 此处固定典型值防止常量被无意改动。
+    #[test]
+    fn derive_anchor_values() {
+        let d = derive_from_target(1920, 1080, "0次", 7200, 7200, 0.0).unwrap();
+        assert_eq!((d.actual_rows, d.actual_cols), (11, 6));
+        assert_eq!((d.drag_x, d.drag_y), (900, 488));
+
+        let d = derive_from_target(1920, 1080, "0次", 10100, 10100, 0.0).unwrap();
+        assert_eq!((d.actual_rows, d.actual_cols), (15, 9));
+        assert_eq!((d.drag_x, d.drag_y), (834, 503));
+    }
 }

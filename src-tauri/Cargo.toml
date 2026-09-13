@@ -1,6 +1,6 @@
 [package]
 name = "zmd-prtsc-tauri"
-version = "3.1.0"
+version = "3.2.0"
 description = "终末地俯瞰模式截图工具"
 authors = ["Taumata"]
 edition = "2021"
@@ -35,6 +35,8 @@ windows = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Security"
 ] }
+tauri-plugin-single-instance = "2.4.4"
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 
 [profile.release]
 opt-level = 3
@@ -42,3 +44,17 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "unwind"
+
+# 测试二进制不带调试信息：显著缩小体积（280MB→数十MB），
+# 避免触发本机第三方注入软件对"大型新进程"的注入（其注入 DLL 会因
+# 找不到宿主标记导出而以 STATUS_ENTRYPOINT_NOT_FOUND 杀死进程）
+[profile.test]
+debug = false
+
+# dev 构建对依赖启用优化：JPEG 编码等重计算在 dev 模式下接近 release 速度
+# （否则 debug 档的编码比 release 慢 10-20 倍，表现为截图后处理等待 10s+）
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+opt-level = 1

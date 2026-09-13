@@ -8,6 +8,7 @@ import {
   onCaptureStatus,
   onCapturePreviewReady,
   onCaptureProcessing,
+  onCaptureLive,
 } from '@/api'
 import type {
   CaptureProgress,
@@ -29,6 +30,8 @@ export const useCaptureStore = defineStore('capture', () => {
   const progress = ref<CaptureProgress | null>(null)
   const logs = ref<CaptureLog[]>([])
   const previewImageUrl = ref<string>('')
+  /** 实时拼接预览帧路径（截图进行中由合并线程推送） */
+  const livePreviewUrl = ref<string>('')
   const capturedRegion = ref<string>('')
   const capturedScrollMode = ref<string>('')
   const { error: lastError, setError } = useAutoClearError()
@@ -42,6 +45,14 @@ export const useCaptureStore = defineStore('capture', () => {
     if (unlisteners.length > 0) {
       dispose()
     }
+
+    unlisteners.push(
+      await onCaptureLive((payload) => {
+        // 每帧独立文件名，convertFileSrc 转 asset 协议即可直接加载
+        const normalized = payload.path.replace(/\\/g, '/')
+        livePreviewUrl.value = convertFileSrc(normalized)
+      }),
+    )
 
     unlisteners.push(
       await onCaptureProgress((e) => {
@@ -80,14 +91,14 @@ export const useCaptureStore = defineStore('capture', () => {
     )
 
     unlisteners.push(
-      await onCapturePreviewReady(async (path) => {
-        if (path) {
+      await onCapturePreviewReady(async (payload) => {
+        if (payload.path) {
           // 规范化 Windows 路径分隔符，避免 webview asset 协议解析异常
-          const normalizedPath = path.replace(/\\/g, '/')
+          const normalizedPath = payload.path.replace(/\\/g, '/')
           revokeBlobUrl(previewImageUrl.value)
           previewImageUrl.value = convertFileSrc(normalizedPath)
         } else {
-          // 无路径（保存失败）时回退到字节流模式
+          // 无路径（保存失败）时回退到字节流模式，字节流即完整图
           api.getPreviewImage().then((buf) => {
             if (buf.byteLength > 0) {
               const blob = new Blob([buf], { type: 'image/png' })
@@ -103,7 +114,7 @@ export const useCaptureStore = defineStore('capture', () => {
         }
         isRunning.value = false
         isProcessing.value = false
-        // 截图完成后刷新历史记录；失败不影响截图流程
+        // 刷新历史记录；失败不影响截图流程
         try {
           await useHistoryStore().load()
         } catch {
@@ -120,6 +131,7 @@ export const useCaptureStore = defineStore('capture', () => {
     progress.value = null
     revokeBlobUrl(previewImageUrl.value)
     previewImageUrl.value = ''
+    livePreviewUrl.value = ''
     // 锁定截图时的区域和滚动模式，导出时使用
     capturedRegion.value = region
     capturedScrollMode.value = scrollMode
@@ -128,6 +140,8 @@ export const useCaptureStore = defineStore('capture', () => {
       const sid = await api.startCapture(region, scrollMode, rows, cols)
       currentSessionId.value = sid
     } catch (err) {
+      // 启动失败（区域不存在/任务冲突等）时复位运行态，避免界面停留在"停止"按钮
+      isRunning.value = false
       setError(err instanceof Error ? err.message : String(err))
       throw err
     }
@@ -194,6 +208,7 @@ export const useCaptureStore = defineStore('capture', () => {
     progress,
     logs,
     previewImageUrl,
+    livePreviewUrl,
     capturedRegion,
     capturedScrollMode,
     lastError,

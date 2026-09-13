@@ -83,10 +83,9 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
   async function rederive() {
     if (editTargetW.value > 0 && editTargetH.value > 0) {
       const overlapMin = settingsStore.settings?.overlap_min ?? 0.0
-      const overlapMax = settingsStore.settings?.overlap_max ?? 0.5
       try {
         allCountsResult.value = await deriveAllCounts(
-          CLIENT_W, CLIENT_H, editTargetW.value, editTargetH.value, overlapMin, overlapMax,
+          CLIENT_W, CLIENT_H, editTargetW.value, editTargetH.value, overlapMin,
         )
       } catch {
         allCountsResult.value = null
@@ -106,8 +105,7 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
       skipAutoSave = false
       try {
         const overlapMin = settingsStore.settings?.overlap_min ?? 0.0
-        const overlapMax = settingsStore.settings?.overlap_max ?? 0.5
-        allCountsResult.value = await deriveAllCounts(CLIENT_W, CLIENT_H, w, h, overlapMin, overlapMax)
+        allCountsResult.value = await deriveAllCounts(CLIENT_W, CLIENT_H, w, h, overlapMin)
         if (!wasSkip && selectedBaseName.value && selectedBaseRegion.value) {
           scheduleAutoSave(allCountsResult.value)
         }
@@ -120,7 +118,6 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
 
   return {
     allCountsResult,
-    scheduleAutoSave,
     flushPendingSave,
     setSkipAutoSave,
     rederive,

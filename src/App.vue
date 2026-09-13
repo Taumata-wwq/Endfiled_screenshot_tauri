@@ -169,10 +169,14 @@ onMounted(async () => {
               pushLog('warn', '[ZMD] 未选择滚动模式，无法开始截图')
               break
             }
-            // 仅"自定义"区域使用 last_rows/last_cols 覆盖网格；预设区域由 Rust 端按 region_config 决定
+            // "自定义"区域与大地图自定义模式使用 last_rows/last_cols 覆盖网格（与 CaptureView 保持一致）
             const isCustomGrid = region === '自定义'
-            const rows = isCustomGrid ? settingsStore.settings?.last_rows : undefined
-            const cols = isCustomGrid ? settingsStore.settings?.last_cols : undefined
+            const isLargeMapCustom =
+              configStore.currentRegion?.category === '大地图' &&
+              !!settingsStore.settings?.last_large_map_custom
+            const needManualGrid = isCustomGrid || isLargeMapCustom
+            const rows = needManualGrid ? settingsStore.settings?.last_rows : undefined
+            const cols = needManualGrid ? settingsStore.settings?.last_cols : undefined
             captureStore
               .start(region, scrollMode, rows, cols)
               .catch((err) => pushLog('error', `[ZMD] 启动截图失败: ${err}`))

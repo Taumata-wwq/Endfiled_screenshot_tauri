@@ -12,13 +12,11 @@ use crate::services::seed_data::default_regions;
 
 const REGION_SELECT_FIELDS: &str = "id, name, category, aspect_ratio, scroll_mode, \
     grid_rows, grid_cols, overlap_x, overlap_y, drag_x, drag_y, \
-    capture_region_x, capture_region_y, capture_offset_y, template_ref, \
-    target_w, target_h, sub_map, created_at, updated_at";
+    capture_region_x, capture_region_y, target_w, target_h, sub_map, created_at, updated_at";
 
 const REGION_INSERT_FIELDS: &str = "name, category, aspect_ratio, scroll_mode, grid_rows, \
     grid_cols, overlap_x, overlap_y, drag_x, drag_y, \
-    capture_region_x, capture_region_y, capture_offset_y, template_ref, \
-    target_w, target_h, sub_map, created_at, updated_at";
+    capture_region_x, capture_region_y, target_w, target_h, sub_map, created_at, updated_at";
 
 fn row_to_region_config(row: &rusqlite::Row<'_>) -> rusqlite::Result<RegionConfig> {
     Ok(RegionConfig {
@@ -28,9 +26,8 @@ fn row_to_region_config(row: &rusqlite::Row<'_>) -> rusqlite::Result<RegionConfi
         overlap_x: row.get(7)?, overlap_y: row.get(8)?,
         drag_x: row.get(9)?, drag_y: row.get(10)?,
         capture_region_x: row.get(11)?, capture_region_y: row.get(12)?,
-        capture_offset_y: row.get(13)?, template_ref: row.get(14)?,
-        target_w: row.get(15)?, target_h: row.get(16)?, sub_map: row.get(17)?,
-        created_at: row.get(18)?, updated_at: row.get(19)?,
+        target_w: row.get(13)?, target_h: row.get(14)?, sub_map: row.get(15)?,
+        created_at: row.get(16)?, updated_at: row.get(17)?,
     })
 }
 
@@ -66,8 +63,33 @@ impl DbState {
         conn.execute("PRAGMA foreign_keys = ON;", [])?;
         let state = Self { conn: Mutex::new(conn) };
         state.create_tables()?;
+        state.migrate_legacy_schema()?;
         state.seed_defaults()?;
         Ok(state)
+    }
+
+    /// 清理历史版本遗留的列/设置行（SQLite 3.35+ 支持 DROP COLUMN）。
+    /// 新库由 create_tables 直接建出干净 schema；旧库在此处原地收敛。
+    fn migrate_legacy_schema(&self) -> AppResult<()> {
+        let conn = self.lock_conn()?;
+        let has_column = |table: &str, column: &str| -> AppResult<bool> {
+            let count: i64 = conn.query_row(
+                &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"),
+                params![column],
+                |row| row.get(0),
+            )?;
+            Ok(count > 0)
+        };
+        for column in ["capture_offset_y", "template_ref"] {
+            if has_column("region_config", column)? {
+                conn.execute(&format!("ALTER TABLE region_config DROP COLUMN {column}"), [])?;
+            }
+        }
+        conn.execute(
+            "DELETE FROM app_setting WHERE key IN ('overlap_max', 'last_aspect_ratio')",
+            [],
+        )?;
+        Ok(())
     }
 
     fn create_tables(&self) -> AppResult<()> {
@@ -87,8 +109,6 @@ impl DbState {
                 drag_y INTEGER NOT NULL,
                 capture_region_x REAL NOT NULL DEFAULT 0.0,
                 capture_region_y REAL NOT NULL DEFAULT 0.0,
-                capture_offset_y INTEGER NOT NULL DEFAULT 0,
-                template_ref TEXT,
                 target_w INTEGER NOT NULL DEFAULT 0,
                 target_h INTEGER NOT NULL DEFAULT 0,
                 sub_map TEXT,
@@ -177,14 +197,13 @@ impl DbState {
             }
             conn.execute(
                 &format!(
-                    "INSERT OR IGNORE INTO region_config ({}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT OR IGNORE INTO region_config ({}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     REGION_INSERT_FIELDS
                 ),
                 params![
                     r.name.as_str(), r.category.as_str(), "16:9", r.scroll_mode.as_str(),
                     r.grid_rows, r.grid_cols, r.overlap_x, r.overlap_y,
                     r.drag_x, r.drag_y, r.capture_region_x, r.capture_region_y,
-                    r.capture_offset_y, r.template_ref.as_deref(),
                     r.target_w, r.target_h, r.sub_map.as_deref(), now, now
                 ],
             )?;
@@ -281,16 +300,13 @@ impl DbState {
         let overlap_min = self.get_setting("overlap_min")?
             .and_then(|s| s.parse::<f64>().ok())
             .unwrap_or(0.0);
-        let overlap_max = self.get_setting("overlap_max")?
-            .and_then(|s| s.parse::<f64>().ok())
-            .unwrap_or(0.5);
         let count = crate::models::scroll_mode::parse_scroll_count(scroll_mode)
             .ok_or_else(|| AppError::new(
                 format!("无效的 scroll_mode: {}", scroll_mode),
                 "INVALID_SCROLL_MODE",
             ))?;
         let all_counts = crate::models::scroll_mode::derive_all_counts_from_base(
-            1920, 1080, target_w_0, target_h_0, overlap_min, overlap_max,
+            1920, 1080, target_w_0, target_h_0, overlap_min,
         );
         let derived = match all_counts {
             Some(r) => match r.counts.get(count as usize) {
@@ -308,7 +324,6 @@ impl DbState {
             overlap_x: derived.overlap_x, overlap_y: derived.overlap_y,
             drag_x: derived.drag_x, drag_y: derived.drag_y,
             capture_region_x: region0.capture_region_x, capture_region_y: region0.capture_region_y,
-            capture_offset_y: region0.capture_offset_y, template_ref: region0.template_ref.clone(),
             target_w: target_w_0, target_h: target_h_0, sub_map: region0.sub_map.clone(),
             created_at: region0.created_at.clone(), updated_at: region0.updated_at.clone(),
         }))
@@ -320,7 +335,7 @@ impl DbState {
         conn.execute(
             &format!(
                 "INSERT INTO region_config ({})
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(name, aspect_ratio, scroll_mode) DO UPDATE SET
                     category = excluded.category,
                     grid_rows = excluded.grid_rows,
@@ -331,8 +346,6 @@ impl DbState {
                     drag_y = excluded.drag_y,
                     capture_region_x = excluded.capture_region_x,
                     capture_region_y = excluded.capture_region_y,
-                    capture_offset_y = excluded.capture_offset_y,
-                    template_ref = excluded.template_ref,
                     target_w = excluded.target_w,
                     target_h = excluded.target_h,
                     sub_map = excluded.sub_map,
@@ -342,8 +355,8 @@ impl DbState {
             params![config.name, config.category, config.aspect_ratio, config.scroll_mode,
                 config.grid_rows, config.grid_cols, config.overlap_x, config.overlap_y,
                 config.drag_x, config.drag_y,
-                config.capture_region_x, config.capture_region_y, config.capture_offset_y,
-                config.template_ref, config.target_w, config.target_h,
+                config.capture_region_x, config.capture_region_y,
+                config.target_w, config.target_h,
                 config.sub_map, now, now],
         )?;
         Ok(())

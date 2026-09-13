@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// 日志事件 payload（`capture:log`）
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +19,20 @@ pub struct LogPayload {
 /// 获取当前时间字符串（统一格式 `%Y-%m-%d %H:%M:%S`）
 pub fn now_str() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+/// 追加一行流程诊断日志到 `app_data_dir/capture_flow.log`。
+/// 用于排查截图线程-合并线程双线协作问题，关键分支全留痕。
+pub fn flow_log(app: &AppHandle, msg: impl std::fmt::Display) {
+    let Ok(dir) = app.path().app_data_dir() else { return };
+    let line = format!("{} {}\n", now_str(), msg);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("capture_flow.log"))
+    {
+        let _ = std::io::Write::write_all(&mut f, line.as_bytes());
+    }
 }
 
 /// 发送日志事件到前端（`capture:log`）。emit 失败时打印到 stderr，不阻断调用流程。
@@ -51,6 +65,20 @@ pub fn resolve_unique_path(path: &Path) -> PathBuf {
         }
         i += 1;
     }
+}
+
+/// capture:live 事件 payload（合并线程节流推送的实时预览帧）
+#[derive(Debug, Clone, Serialize)]
+pub struct LivePreviewPayload {
+    /// 实时预览 JPEG 路径（每帧独立文件名，加载无需防缓存参数）
+    pub path: String,
+}
+
+/// capture:preview-ready 事件 payload：完整原图路径就绪。
+/// 为 `None` 表示原图保存失败，前端回退到字节流模式。
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewReadyPayload {
+    pub path: Option<String>,
 }
 
 /// 状态事件 payload（`capture:status`）

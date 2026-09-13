@@ -14,6 +14,13 @@ pub use services::uac::{is_admin, relaunch_as_admin_and_wait};
 
 pub fn run() {
     tauri::Builder::default()
+        // 单实例：重复启动时聚焦已有窗口，避免双进程争抢 SQLite 与全局热键（须最先注册）
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())

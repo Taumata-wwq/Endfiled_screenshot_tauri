@@ -36,18 +36,16 @@ pub fn list_scroll_modes(db: State<'_, DbState>) -> AppResult<Vec<ScrollMode>> {
 
 /// 从 count=0 的 target 推导所有 0-8 次的数据
 #[tauri::command]
-pub async fn derive_all_counts(
+pub fn derive_all_counts(
     client_w: i32,
     client_h: i32,
     target_w: i32,
     target_h: i32,
     overlap_min: f64,
-    overlap_max: f64,
-) -> Result<Option<AllCountsResult>, String> {
-    let result = crate::models::scroll_mode::derive_all_counts_from_base(
-        client_w, client_h, target_w, target_h, overlap_min, overlap_max,
-    );
-    Ok(result)
+) -> AppResult<Option<AllCountsResult>> {
+    Ok(crate::models::scroll_mode::derive_all_counts_from_base(
+        client_w, client_h, target_w, target_h, overlap_min,
+    ))
 }
 
 /// 从 0次记录的 target 推导指定次数的完整 RegionConfig

@@ -14,8 +14,6 @@ export interface RegionConfig {
   drag_y: number
   capture_region_x: number
   capture_region_y: number
-  capture_offset_y: number
-  template_ref: string | null
   target_w: number
   target_h: number
   sub_map: string | null  // 大地图子地图名（"四号谷地"/"武陵"），仅 category="大地图" 时使用
@@ -36,13 +34,12 @@ export interface DerivedFromBase {
   img_h: number
   target_w: number
   target_h: number
-  actual_rows: number  // 夹紧后的实际行数（可能与 target_rows 不同）
-  actual_cols: number  // 夹紧后的实际列数（可能与 target_cols 不同）
+  actual_rows: number  // 实际推导行数
+  actual_cols: number  // 实际推导列数
   drag_x: number
   drag_y: number
   overlap_x: number  // 0.0-1.0
   overlap_y: number  // 0.0-1.0
-  clamped: boolean   // actual_rows/cols 与 target 不一致时为 true
 }
 
 /** 9 次数推导结果（索引 0-8 对应 "0次" 到 "8次"） */
@@ -90,14 +87,13 @@ export interface AppSettings {
   drag_margin_left: number
   capture_offset_y: number
   overlap_min: number
-  overlap_max: number
   filename_pattern: string
   last_region: string
   last_scroll_mode: string
-  last_aspect_ratio: string
   last_rows: number
   last_cols: number
   minimize_on_capture: boolean
+  focus_after_capture: boolean
   accent_color: string
   last_large_map_custom: boolean
 }
@@ -124,4 +120,16 @@ export interface CaptureStatusEvent {
   current: number
   total: number
   region: string
+}
+
+/** capture:preview-ready 事件 payload */
+export interface PreviewReadyEvent {
+  /** 图像磁盘路径（null 表示保存失败，需回退字节流模式） */
+  path: string | null
+}
+
+/** capture:live 事件 payload（合并线程节流推送的实时拼接预览帧） */
+export interface CaptureLiveEvent {
+  /** 实时预览 JPEG 路径（每帧独立文件名） */
+  path: string
 }

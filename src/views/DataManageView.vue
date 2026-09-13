@@ -211,7 +211,28 @@ async function withRefresh<T>(fn: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
+/** 区域/分类名称会进入截图文件名，禁止 Windows 文件名非法字符 */
+const INVALID_NAME_CHARS = /[\\/:*?"<>|]/
+
+/** 校验名称：非空且不含非法字符。不合法时写入 error 并返回 false */
+function validateName(name: string): boolean {
+  if (!name || !name.trim()) {
+    error.value = t('data.invalidName')
+    return false
+  }
+  if (INVALID_NAME_CHARS.test(name)) {
+    error.value = t('data.invalidNameChars', { name })
+    return false
+  }
+  return true
+}
+
 async function renameCategory(oldName: string, newName: string) {
+  if (!validateName(newName)) return
+  if (newName !== oldName && regions.value.some((r) => r.category === newName)) {
+    error.value = t('data.duplicateName', { name: newName })
+    return
+  }
   await withRefresh(async () => {
     const list = regions.value.filter((r) => r.category === oldName)
     const now = new Date().toISOString()
@@ -225,6 +246,10 @@ async function renameCategory(oldName: string, newName: string) {
         updated_at: now,
       })
     }
+    // name 是唯一键的一部分：换名 upsert 会插入新行，必须删除旧行避免数据重复
+    for (const r of list) {
+      await api.deleteRegion(r.name, r.aspect_ratio, r.scroll_mode)
+    }
     if (selectedBaseName.value && selectedBaseRegion.value?.category === oldName) {
       selectedBaseName.value = null
       selectedBaseRegion.value = null
@@ -233,14 +258,21 @@ async function renameCategory(oldName: string, newName: string) {
 }
 
 async function renameRegion(oldFullName: string, newShortName: string) {
+  if (!validateName(newShortName)) return
+  const prefix = getCategoryPrefix(oldFullName)
+  const newFullName = prefix ? `${prefix}-${newShortName}` : newShortName
+  if (newFullName !== oldFullName && regions.value.some((x) => x.name === newFullName)) {
+    error.value = t('data.duplicateName', { name: newFullName })
+    return
+  }
   await withRefresh(async () => {
     const r = regions.value.find((x) => x.name === oldFullName)
     if (!r) return
-    const prefix = getCategoryPrefix(oldFullName)
-    const newName = prefix ? `${prefix}-${newShortName}` : newShortName
-    await api.upsertRegion({ ...r, name: newName, updated_at: new Date().toISOString() })
+    await api.upsertRegion({ ...r, name: newFullName, updated_at: new Date().toISOString() })
+    // 旧 name 行不再被唯一键命中，需显式删除
+    await api.deleteRegion(r.name, r.aspect_ratio, r.scroll_mode)
     if (selectedBaseName.value === oldFullName) {
-      selectedBaseName.value = newName
+      selectedBaseName.value = newFullName
     }
   })
 }
@@ -259,9 +291,15 @@ async function renameSubMap(oldName: string, newName: string) {
 }
 
 async function addBaseRegion(categoryName: string, shortName: string) {
+  if (!validateName(shortName) || !validateName(categoryName)) return
+  const name = `${categoryName}-${shortName}`
+  // upsert 对同名记录会静默覆盖，新增前先检查重名避免数据丢失
+  if (regions.value.some((r) => r.name === name)) {
+    error.value = t('data.duplicateName', { name })
+    return
+  }
   await withRefresh(async () => {
     const now = new Date().toISOString()
-    const name = `${categoryName}-${shortName}`
     const empty = createEmptyBase(categoryName, name)
     await api.upsertRegion({ ...empty, created_at: now, updated_at: now })
     expanded.value.add(categoryName)
@@ -269,6 +307,11 @@ async function addBaseRegion(categoryName: string, shortName: string) {
 }
 
 async function addLargeMapArea(subMapName: string, areaName: string) {
+  if (!validateName(areaName)) return
+  if (regions.value.some((r) => r.name === areaName && r.category === '大地图')) {
+    error.value = t('data.duplicateName', { name: areaName })
+    return
+  }
   await withRefresh(async () => {
     const now = new Date().toISOString()
     const empty = createEmptyLargeMap(subMapName, areaName)
@@ -420,7 +463,6 @@ function createEmptyBase(category: string, name: string): RegionConfig {
     overlap_x: 0.001, overlap_y: 0.001,
     drag_x: 905, drag_y: 525,
     capture_region_x: 0.626, capture_region_y: 0.648,
-    capture_offset_y: 0, template_ref: null,
     target_w: 0, target_h: 0,
     sub_map: null,
     created_at: now, updated_at: now,
@@ -436,7 +478,6 @@ function createEmptyLargeMap(subMap: string, name: string): RegionConfig {
     overlap_x: 0.001, overlap_y: 0.001,
     drag_x: 905, drag_y: 525,
     capture_region_x: 0.378, capture_region_y: 0.388,
-    capture_offset_y: 0, template_ref: null,
     target_w: 0, target_h: 0,
     sub_map: subMap,
     created_at: now, updated_at: now,

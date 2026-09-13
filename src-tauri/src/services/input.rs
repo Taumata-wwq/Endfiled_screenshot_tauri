@@ -109,14 +109,15 @@ pub fn do_scroll<F>(
 }
 
 /// 拖拽刷新画面（滚轮滚动后的往返拖拽）
+/// 使用客户区坐标：窗口矩形含标题栏/边框，拖拽点落在非客户区会被系统吞掉
 pub fn refresh_view(
-    window_left: i32,
-    window_top: i32,
+    client_left: i32,
+    client_top: i32,
     margin_bottom: i32,
     margin_left: i32,
 ) {
-    let start_x = window_left + margin_left;
-    let start_y = window_top + margin_bottom;
+    let start_x = client_left + margin_left;
+    let start_y = client_top + margin_bottom;
     let end_x = start_x + 300;
     let end_y = start_y + 300;
     // 往返拖拽：end → start → end

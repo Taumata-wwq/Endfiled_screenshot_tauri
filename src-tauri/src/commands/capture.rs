@@ -21,7 +21,8 @@ pub async fn start_capture(
     rows: Option<u32>,
     cols: Option<u32>,
 ) -> AppResult<i64> {
-    if auto_capture.is_running() {
+    // 原子占位：防止检查与 spawn 之间的竞态导致并发双开截图任务
+    if !auto_capture.try_begin() {
         return Err(AppError::new(
             "截图正在进行中，请先停止当前任务",
             "CAPTURE_IN_PROGRESS",
@@ -29,20 +30,23 @@ pub async fn start_capture(
     }
 
     // 数据库只存 0次记录，指定次数的配置需实时推导
-    let mut region = db
-        .derive_region_from_target(&region_name, "16:9", &scroll_mode)?
-        .ok_or_else(|| {
-            AppError::new(
+    let mut region = match db.derive_region_from_target(&region_name, "16:9", &scroll_mode)? {
+        Some(r) => r,
+        None => {
+            auto_capture.stop();
+            return Err(AppError::new(
                 format!(
                     "未找到区域配置: {}/{}/{}",
                     region_name, "16:9", scroll_mode
                 ),
                 "REGION_NOT_FOUND",
-            )
-        })?;
+            ));
+        }
+    };
 
     if let (Some(r), Some(c)) = (rows, cols) {
         if r == 0 || c == 0 {
+            auto_capture.stop();
             return Err(AppError::new(
                 format!("网格行列数必须大于 0（收到 {}x{}）", r, c),
                 "INVALID_GRID",
@@ -52,19 +56,35 @@ pub async fn start_capture(
         region.grid_cols = c as i32;
     }
 
-    let scroll_modes = db.list_scroll_modes()?;
-    let scroll_mode = scroll_modes
+    let scroll_modes = match db.list_scroll_modes() {
+        Ok(m) => m,
+        Err(e) => {
+            auto_capture.stop();
+            return Err(e);
+        }
+    };
+    let scroll_mode = match scroll_modes
         .iter()
         .find(|s| s.name == region.scroll_mode)
         .cloned()
-        .ok_or_else(|| {
-            AppError::new(
+    {
+        Some(m) => m,
+        None => {
+            auto_capture.stop();
+            return Err(AppError::new(
                 format!("未找到滚动模式: {}", region.scroll_mode),
                 "SCROLL_MODE_NOT_FOUND",
-            )
-        })?;
+            ));
+        }
+    };
 
-    let settings = db.get_all_settings()?;
+    let settings = match db.get_all_settings() {
+        Ok(s) => s,
+        Err(e) => {
+            auto_capture.stop();
+            return Err(e);
+        }
+    };
 
     let total = (region.grid_rows as u32) * (region.grid_cols as u32);
     let mut session = CaptureSession::new(
@@ -74,7 +94,13 @@ pub async fn start_capture(
     session.grid_rows = Some(region.grid_rows);
     session.grid_cols = Some(region.grid_cols);
     session.total_shots = Some(total as i32);
-    let session_id = db.insert_session(&session)?;
+    let session_id = match db.insert_session(&session) {
+        Ok(id) => id,
+        Err(e) => {
+            auto_capture.stop();
+            return Err(e);
+        }
+    };
 
     emit_log(
         &app,

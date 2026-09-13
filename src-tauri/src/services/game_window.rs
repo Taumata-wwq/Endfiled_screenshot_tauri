@@ -4,9 +4,8 @@ use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowRect, IsWindow, IsWindowVisible, SetForegroundWindow,
-    ShowWindow, SW_RESTORE, SW_SHOW,
+    EnumWindows, GetClientRect, GetWindowTextLengthW, GetWindowTextW, IsIconic,
+    IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
 };
 
 /// 窗口信息（游戏窗口检测返回）
@@ -14,8 +13,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub struct WindowInfo {
     pub title: String,
     pub hwnd: isize,
-    pub left: i32,
-    pub top: i32,
 }
 
 /// 客户区矩形（屏幕坐标）
@@ -35,7 +32,11 @@ pub fn find_endfield_window() -> AppResult<Option<WindowInfo>> {
     // 先尝试缓存的句柄
     if let Some(cached) = *CACHED_HWND.lock().unwrap() {
         if let Some(info) = validate_and_get_info(cached)? {
-            return Ok(Some(info));
+            // Windows 会复用句柄：缓存窗口的标题必须仍匹配，否则视为缓存失效
+            if info.title.to_lowercase().contains("endfield") {
+                return Ok(Some(info));
+            }
+            *CACHED_HWND.lock().unwrap() = None;
         }
     }
 
@@ -67,12 +68,9 @@ fn validate_and_get_info(hwnd_raw: isize) -> AppResult<Option<WindowInfo>> {
         return Ok(None);
     }
     let title = get_window_title(hwnd).unwrap_or_default();
-    let rect = get_window_rect(hwnd)?;
     Ok(Some(WindowInfo {
         title,
         hwnd: hwnd_raw,
-        left: rect.left,
-        top: rect.top,
     }))
 }
 
@@ -90,15 +88,6 @@ fn get_window_title(hwnd: HWND) -> Option<String> {
         }
         String::from_utf16(&buffer[..copied as usize]).ok()
     }
-}
-
-/// 获取窗口矩形（屏幕坐标）
-fn get_window_rect(hwnd: HWND) -> AppResult<RECT> {
-    let mut rect = RECT::default();
-    unsafe {
-        GetWindowRect(hwnd, &mut rect)?;
-    }
-    Ok(rect)
 }
 
 /// 枚举所有顶层窗口，回调返回 true 表示找到目标（停止枚举）
@@ -204,7 +193,10 @@ pub fn activate_window() -> AppResult<()> {
     }
 
     unsafe {
-        let _ = ShowWindow(hwnd, SW_RESTORE);
+        // 仅在最小化时恢复，避免把最大化的游戏窗口还原成小窗改变客户区尺寸
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
     }

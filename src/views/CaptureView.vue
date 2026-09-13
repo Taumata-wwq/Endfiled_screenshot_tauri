@@ -83,6 +83,25 @@
           :session-id="captureStore.currentSessionId"
           @exported="onExported"
         />
+        <div
+          v-else-if="captureStore.isRunning && captureStore.livePreviewUrl"
+          class="live-preview"
+        >
+          <img
+            :src="captureStore.livePreviewUrl"
+            class="live-img"
+            draggable="false"
+            alt=""
+            @error="onLiveImgError"
+          />
+          <div class="live-mask">
+            <div class="spinner" />
+            <p class="live-count">
+              {{ captureStore.progress?.current ?? 0 }} / {{ captureStore.progress?.total ?? 0 }}
+            </p>
+            <p class="live-hint">{{ t('capture.liveStitching') }}</p>
+          </div>
+        </div>
         <div v-else-if="captureStore.isRunning" class="preview-processing">
           <div class="spinner" />
           <p class="processing-text">{{ captureStore.progress?.current ?? 0 }} / {{ captureStore.progress?.total ?? 0 }}</p>
@@ -171,6 +190,11 @@ function onExported(_payload: { path: string; cropped: boolean }) {
   })
 }
 
+/** 实时预览帧加载失败：瞬态装饰性失败（如收尾清理竞态），不影响成图，仅记录 */
+function onLiveImgError(e: Event) {
+  console.warn('[CaptureView] 实时预览帧加载失败（不影响成图）:', captureStore.livePreviewUrl, e)
+}
+
 function onSaveCropped() {
   cropperRef.value?.saveCropped()
 }
@@ -222,6 +246,52 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
 
 .processing-text {
   color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* 实时拼接预览：合并线程推送的增量画面 + 进度遮罩 */
+.live-preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.live-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.live-mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.live-count {
+  margin: 0;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.live-hint {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.75);
   font-size: 12px;
 }
 

@@ -14,15 +14,30 @@
         class="session-pane"
         :style="{ width: leftWidth + 'px', flexBasis: leftWidth + 'px' }"
       >
+        <div class="filter-bar">
+          <select v-model="filterRegion" class="filter-select region" :title="t('history.filterRegion')">
+            <option value="">{{ t('history.filterAllRegion') }}</option>
+            <option v-for="r in regionOptions" :key="r" :value="r">{{ r }}</option>
+          </select>
+          <select v-model="filterTime" class="filter-select time" :title="t('history.filterTime')">
+            <option value="all">{{ t('history.filterAllTime') }}</option>
+            <option value="today">{{ t('history.filterToday') }}</option>
+            <option value="7d">{{ t('history.filter7d') }}</option>
+            <option value="30d">{{ t('history.filter30d') }}</option>
+          </select>
+        </div>
         <div v-if="historyStore.loading && historyStore.sessions.length === 0" class="empty-state">
           {{ t('history.loading') }}
         </div>
         <div v-else-if="historyStore.sessions.length === 0" class="empty-state">
           {{ t('history.empty') }}
         </div>
+        <div v-else-if="filteredSessions.length === 0" class="empty-state">
+          {{ t('history.noMatch') }}
+        </div>
         <ul v-else class="session-list">
           <li
-            v-for="s in historyStore.sessions"
+            v-for="s in filteredSessions"
             :key="s.id ?? s.started_at"
             class="session-item"
             :class="{ active: selectedId === (s.id ?? s.started_at) }"
@@ -179,11 +194,53 @@ const { t } = useI18n()
 
 const selectedId = ref<number | string | null>(null)
 
+/** 过滤条件：地区 + 时间段 */
+const filterRegion = ref('')
+const filterTime = ref<'all' | 'today' | '7d' | '30d'>('all')
+
+/** 地区下拉选项（取自现有会话，去重排序） */
+const regionOptions = computed<string[]>(() => {
+  const set = new Set<string>()
+  for (const s of historyStore.sessions) {
+    if (s.region) set.add(s.region)
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh'))
+})
+
+function matchTime(s: CaptureSession): boolean {
+  if (filterTime.value === 'all') return true
+  const t = new Date(s.started_at).getTime()
+  if (Number.isNaN(t)) return true
+  if (filterTime.value === 'today') {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    return t >= d.getTime()
+  }
+  const days = filterTime.value === '7d' ? 7 : 30
+  return t >= Date.now() - days * 86_400_000
+}
+
+/** 应用过滤后的会话列表 */
+const filteredSessions = computed<CaptureSession[]>(() =>
+  historyStore.sessions.filter(
+    (s) => (!filterRegion.value || s.region === filterRegion.value) && matchTime(s),
+  ),
+)
+
+// 过滤结果变化时保持选中项有效：选中项被过滤掉则回退到过滤后首条
+watch(filteredSessions, (list) => {
+  if (list.length === 0) {
+    selectedId.value = null
+    return
+  }
+  if (selectedId.value === null || !list.some((s) => (s.id ?? s.started_at) === selectedId.value)) {
+    selectedId.value = list[0].id ?? list[0].started_at
+  }
+})
+
 const selected = computed<CaptureSession | null>(() => {
   if (selectedId.value === null) return null
-  return (
-    historyStore.sessions.find((s) => (s.id ?? s.started_at) === selectedId.value) ?? null
-  )
+  return filteredSessions.value.find((s) => (s.id ?? s.started_at) === selectedId.value) ?? null
 })
 
 function onSelect(s: CaptureSession) {
@@ -248,22 +305,6 @@ const thumbUrl = computed<string>(() => {
   if (!thumbPath) return ''
   return convertFileSrc(thumbPath.replace(/\\/g, '/'))
 })
-
-// 会话列表变化时保持选中项有效：选中项不存在则回退到首条；无选中且有数据则选首条
-watch(
-  () => historyStore.sessions,
-  (sessions) => {
-    if (selectedId.value !== null) {
-      if (!sessions.some((s) => (s.id ?? s.started_at) === selectedId.value)) {
-        selectedId.value = sessions.length > 0
-          ? (sessions[0].id ?? sessions[0].started_at)
-          : null
-      }
-    } else if (sessions.length > 0) {
-      selectedId.value = sessions[0].id ?? sessions[0].started_at
-    }
-  },
-)
 
 onMounted(() => {
   void historyStore.refresh()
@@ -389,6 +430,43 @@ async function openLocation(path?: string | null) {
   background: var(--bg-secondary);
   overflow-y: auto;
   overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 过滤条：地区 + 时间段 */
+.filter-bar {
+  display: flex;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  flex-shrink: 0;
+}
+
+.filter-select {
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: inherit;
+  transition: border-color 0.15s ease;
+}
+
+/* 地区名较长，比时间下拉更宽 */
+.filter-select.region {
+  flex: 1.6;
+}
+
+.filter-select.time {
+  flex: 1;
+}
+
+.filter-select:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .session-list { list-style: none; margin: 0; padding: 4px; }

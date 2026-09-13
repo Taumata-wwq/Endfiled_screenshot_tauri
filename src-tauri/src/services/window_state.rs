@@ -137,6 +137,11 @@ fn save_current_window_state(app: &AppHandle) -> AppResult<()> {
         .get_webview_window("main")
         .ok_or_else(|| AppError::new("主窗口未找到", "WINDOW_ERROR"))?;
 
+    // 最小化期间几何值无意义（可能为 -32000 等占位坐标），跳过保存以免下次启动恢复到屏外
+    if window.is_minimized().map_err(map_window_err)? {
+        return Ok(());
+    }
+
     let position = window.outer_position().map_err(map_window_err)?;
     let size = window.outer_size().map_err(map_window_err)?;
     let is_maximized = window.is_maximized().map_err(map_window_err)?;

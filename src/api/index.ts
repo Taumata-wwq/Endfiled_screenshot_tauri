@@ -8,6 +8,8 @@ import type {
   CaptureProgress,
   CaptureLog,
   CaptureStatusEvent,
+  PreviewReadyEvent,
+  CaptureLiveEvent,
   CropBox,
   AllCountsResult,
 } from '@/types'
@@ -38,7 +40,6 @@ export async function deriveAllCounts(
   targetW: number,
   targetH: number,
   overlapMin?: number,
-  overlapMax?: number,
 ): Promise<AllCountsResult | null> {
   return invoke<AllCountsResult | null>('derive_all_counts', {
     clientW,
@@ -46,7 +47,6 @@ export async function deriveAllCounts(
     targetW,
     targetH,
     overlapMin: overlapMin ?? 0.0,
-    overlapMax: overlapMax ?? 0.5,
   })
 }
 
@@ -157,14 +157,19 @@ export async function onCaptureStatus(cb: (e: CaptureStatusEvent) => void): Prom
   return listen<CaptureStatusEvent>('capture:status', (event) => cb(event.payload))
 }
 
-/** 预览就绪事件（携带磁盘路径，前端用 convertFileSrc 直接加载） */
-export async function onCapturePreviewReady(cb: (path: string | null) => void): Promise<UnlistenFn> {
-  return listen<string | null>('capture:preview-ready', (event) => cb(event.payload))
+/** 预览就绪事件（携带完整原图磁盘路径；null 表示保存失败需回退字节流） */
+export async function onCapturePreviewReady(cb: (payload: PreviewReadyEvent) => void): Promise<UnlistenFn> {
+  return listen<PreviewReadyEvent>('capture:preview-ready', (event) => cb(event.payload))
 }
 
 /** 图像处理事件（截图完成后开始拼接/编码时通知前端显示加载指示器） */
 export async function onCaptureProcessing(cb: (count: number) => void): Promise<UnlistenFn> {
   return listen<number>('capture:processing', (event) => cb(event.payload))
+}
+
+/** 实时拼接预览事件（合并线程节流推送，约 600ms 一帧） */
+export async function onCaptureLive(cb: (payload: CaptureLiveEvent) => void): Promise<UnlistenFn> {
+  return listen<CaptureLiveEvent>('capture:live', (event) => cb(event.payload))
 }
 
 export const api = {

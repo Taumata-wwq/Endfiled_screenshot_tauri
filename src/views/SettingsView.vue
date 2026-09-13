@@ -34,8 +34,21 @@
             <label class="switch">
               <input
                 type="checkbox"
-                :checked="settingsStore.settings?.minimize_on_capture ?? true"
+                :checked="settingsStore.settings?.minimize_on_capture ?? false"
                 @change="onMinimizeOnCaptureChange(($event.target as HTMLInputElement).checked)"
+              />
+              <span class="switch-slider" />
+            </label>
+          </div>
+        </div>
+        <div class="setting-item" :title="t('settings.focusAfterCaptureHint')">
+          <span class="si-label">{{ t('settings.focusAfterCapture') }}</span>
+          <div class="si-right">
+            <label class="switch">
+              <input
+                type="checkbox"
+                :checked="settingsStore.settings?.focus_after_capture ?? true"
+                @change="onFocusAfterCaptureChange(($event.target as HTMLInputElement).checked)"
               />
               <span class="switch-slider" />
             </label>
@@ -108,7 +121,7 @@
           <div class="about-grid">
             <template v-for="item in aboutItems" :key="item.keyKey">
               <span class="about-key">{{ t(item.keyKey) }}</span>
-              <span class="about-val">{{ t(item.valKey) }}</span>
+              <span class="about-val">{{ item.literal ?? (item.valKey ? t(item.valKey) : '') }}</span>
             </template>
           </div>
         </div>
@@ -190,6 +203,7 @@ import { useConfigStore } from '@/stores/config.store'
 import { useI18n } from '@/composables/useI18n'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { api } from '@/api'
+import { APP_VERSION } from '@/constants'
 import LogPanel from '@/components/capture/LogPanel.vue'
 import type { AppSettingKey, AppSettings } from '@/types'
 
@@ -244,9 +258,10 @@ const folderInputs = computed(() => [
   },
 ])
 
-const aboutItems: { keyKey: string; valKey: string }[] = [
+// 版本号直接取 APP_VERSION 常量，与 package.json/tauri.conf.json 单一事实源同步
+const aboutItems: { keyKey: string; valKey?: string; literal?: string }[] = [
   { keyKey: 'about.appName', valKey: 'about.appValue' },
-  { keyKey: 'about.version', valKey: 'about.versionValue' },
+  { keyKey: 'about.version', literal: APP_VERSION },
   { keyKey: 'about.techStack', valKey: 'about.techStackValue' },
   { keyKey: 'about.license', valKey: 'about.licenseValue' },
 ]
@@ -351,6 +366,14 @@ async function onMinimizeOnCaptureChange(checked: boolean) {
     await settingsStore.update('minimize_on_capture', checked)
   } catch (e) {
     console.error('[SettingsView] 切换最小化选项失败:', e)
+  }
+}
+
+async function onFocusAfterCaptureChange(checked: boolean) {
+  try {
+    await settingsStore.update('focus_after_capture', checked)
+  } catch (e) {
+    console.error('[SettingsView] 切换结束后聚焦选项失败:', e)
   }
 }
 

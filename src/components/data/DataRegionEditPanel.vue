@@ -47,7 +47,6 @@
 </template>
 
 <script setup lang="ts">
-import { defineModel } from 'vue'
 import type { RegionConfig, AllCountsResult } from '@/types'
 import { stripCategoryPrefix } from '@/utils/regionName'
 import { useI18n } from '@/composables/useI18n'

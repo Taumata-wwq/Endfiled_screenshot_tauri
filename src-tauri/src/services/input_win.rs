@@ -10,17 +10,24 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_MOUSE, MOUSEINPUT, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MIDDLEDOWN,
     MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN,
+};
 
 /// WHEEL_DELTA 常量（Win32 标准值，每档滚轮 = 120）
 const WHEEL_DELTA: u32 = 120;
 
-/// 将屏幕坐标归一化为绝对坐标（0-65535），考虑多显示器虚拟桌面
+/// 将屏幕坐标归一化为绝对坐标（0-65535），考虑多显示器虚拟桌面。
+/// `MOUSEEVENTF_VIRTUALDESK` 的坐标空间是整个虚拟桌面，
+/// 必须用虚拟桌面原点/尺寸换算（主显示器在左侧/上方时原点为负）。
 fn normalize_absolute(x: i32, y: i32) -> (i32, i32) {
-    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
-    let norm_x = ((x as i64 * 65535) / screen_w as i64) as i32;
-    let norm_y = ((y as i64 * 65535) / screen_h as i64) as i32;
+    let origin_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let origin_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let desk_w = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
+    let desk_h = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
+    let norm_x = (((x - origin_x) as i64 * 65535) / desk_w as i64) as i32;
+    let norm_y = (((y - origin_y) as i64 * 65535) / desk_h as i64) as i32;
     (norm_x, norm_y)
 }
 

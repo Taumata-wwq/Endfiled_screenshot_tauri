@@ -431,6 +431,9 @@ function clampGridNum(raw: string): number | null {
 
 /** 保存网格编辑到数据库（仅更新 grid_rows/grid_cols，保留其他字段） */
 async function saveGridEdit() {
+  // 大地图自定义的网格仅存于 last_rows/last_cols 设置项；
+  // 此时 currentRegion 是切换前选中的预设区域，写库会污染其网格配置
+  if (isLargeMapCustom.value) return
   const base = configStore.currentRegion
   if (!base) return
   const targetRows = localGridRows.value
