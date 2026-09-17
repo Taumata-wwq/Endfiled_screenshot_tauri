@@ -1,5 +1,6 @@
 pub mod auto_capture;
 pub mod capture_pipeline;
+pub mod clipboard;
 pub mod game_window;
 pub mod hotkey;
 pub mod input;

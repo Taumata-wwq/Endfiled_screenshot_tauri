@@ -300,25 +300,36 @@ fn merger_loop(input: MergerInput) {
     let _ = done_tx.send(result);
 }
 
+/// 实时预览帧目录：位于系统缓存目录，避免在 app_data_dir 下残留 previews 文件夹
+fn live_preview_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_cache_dir().ok()?.join("live-preview");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
 /// 写入实时预览帧（带帧序号的独立文件名，webview 加载无需防缓存参数）
 fn write_live_preview(app: &AppHandle, bytes: &[u8], frame: u32) -> Option<String> {
-    let dir = app.path().app_data_dir().ok()?;
-    let preview_dir = dir.join("previews");
-    std::fs::create_dir_all(&preview_dir).ok()?;
-    let path = preview_dir.join(format!("live_{frame}.jpg"));
+    let dir = live_preview_dir(app)?;
+    let path = dir.join(format!("live_{frame}.jpg"));
     std::fs::write(&path, bytes).ok()?;
     Some(path.to_string_lossy().to_string())
 }
 
-/// 清理上一次任务遗留的实时预览帧（previews/live_*.jpg）
+/// 清理上一次任务遗留的实时预览帧，并移除旧版本遗留的 app_data_dir/previews 目录
 fn clean_stale_live_frames(app: &AppHandle) {
-    let Ok(dir) = app.path().app_data_dir() else { return };
-    let Ok(entries) = std::fs::read_dir(dir.join("previews")) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with("live_") {
-            let _ = std::fs::remove_file(entry.path());
+    if let Some(dir) = live_preview_dir(app) {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with("live_") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
         }
+    }
+    // 旧版本把实时预览帧写在 app_data_dir/previews，迁移后不再使用，直接删除整个目录
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_dir_all(data_dir.join("previews"));
     }
 }
 
@@ -407,9 +418,9 @@ fn find_and_activate_window(
 /// capture_region_x/y 从 region 配置读取而非全局 settings：不同缩放级别下视图移动倍率不同，drag≠step。
 fn read_capture_settings(settings: &SettingsMap, region: &RegionConfig) -> CaptureSettings {
     CaptureSettings {
-        stabilize_delay: get_f64(settings, "stabilize_delay", 0.15),
-        screenshot_delay: get_f64(settings, "screenshot_delay", 0.05),
-        drag_duration: get_f64(settings, "drag_duration", 0.05),
+        stabilize_delay: get_f64(settings, "stabilize_delay", 0.09),
+        screenshot_delay: get_f64(settings, "screenshot_delay", 0.04),
+        drag_duration: get_f64(settings, "drag_duration", 0.04),
         drag_margin_bottom: settings
             .get("drag_margin_bottom")
             .and_then(|v| v.parse::<i32>().ok())
@@ -605,7 +616,8 @@ fn move_camera_blocking(
         }
     };
     input::move_camera(
-        direction, drag_distance, client_rect.left, client_rect.top, client_rect.height,
+        direction, drag_distance, client_rect.left, client_rect.top,
+        client_rect.width, client_rect.height,
         margin_bottom, margin_left, drag_duration, stabilize_delay,
     );
 }

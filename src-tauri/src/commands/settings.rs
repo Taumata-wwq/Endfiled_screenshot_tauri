@@ -28,8 +28,8 @@ pub fn set_many_settings(db: State<'_, DbState>, entries: HashMap<String, String
 
 /// 重置所有数据
 /// - 清空 region_config、app_setting、window_state，重新写入默认值
-/// - 若 include_history=true，同时清空 capture_session 表
-/// - 不删除磁盘文件，仅重置数据库
+/// - 若 include_history=true，同时清空 capture_session 表及其关联的磁盘文件
+///   （原图 / 截图 / 缩略图一并清理）
 #[tauri::command]
 pub fn reset_data(db: State<'_, DbState>, include_history: bool) -> AppResult<()> {
     db.reset_data(include_history)

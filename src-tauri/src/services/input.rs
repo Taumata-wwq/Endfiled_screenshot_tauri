@@ -29,30 +29,42 @@ pub enum CameraDirection {
     Down,
 }
 
+/// 拖拽最远可达边界：基于 1280×720 最小支持画面，各留 2px 安全余量。
+/// 约束规则：距侧边距 + 横向拖拽 ≤ 1278；距底边 + 纵向拖拽 ≤ 718。
+const DRAG_REACH_MAX_X: i32 = 1278;
+const DRAG_REACH_MAX_Y: i32 = 718;
+
 /// 计算相机拖拽的起止坐标
+#[allow(clippy::too_many_arguments)]
 fn calc_drag_coords(
     direction: CameraDirection,
     drag_distance: (i32, i32),
     client_left: i32,
     client_top: i32,
+    client_w: i32,
     client_h: i32,
     margin_bottom: i32,
     margin_left: i32,
 ) -> ((i32, i32), (i32, i32)) {
-    let dx = drag_distance.0;
-    let dy = drag_distance.1;
-    // 横向拖拽：X 用 margin_left，Y 用 margin_bottom（距底边）
-    let base_x = client_left + margin_left;
-    let base_y_h = client_top + client_h - margin_bottom;
-    // 纵向拖拽：X 用 margin_left，Y 用 margin_bottom（距顶边，用同值简化）
-    let base_y_v = client_top + margin_bottom;
-    let drag_x = client_left + dx + margin_left;
-    let drag_y = client_top + dy + margin_bottom;
+    // 约束拖拽距离：起始边距 + 拖拽距离不得超出窗口最小边界（1280×720）
+    let dx = (drag_distance.0).min(DRAG_REACH_MAX_X - margin_left).max(0);
+    let dy = (drag_distance.1).min(DRAG_REACH_MAX_Y - margin_bottom).max(0);
+
+    // 横向拖拽贴近底边；纵向拖拽沿用顶部锚点（与旧逻辑一致）
+    let bottom_y = client_top + client_h - margin_bottom;
+    let left_x = client_left + margin_left;
+    let right_x = client_left + client_w - margin_left;
 
     match direction {
-        CameraDirection::Right => ((drag_x, base_y_h), (base_x, base_y_h)),
-        CameraDirection::Left => ((base_x, base_y_h), (drag_x, base_y_h)),
-        CameraDirection::Down => ((base_x, drag_y), (base_x, base_y_v)),
+        // 相机右移 = 从右往左拖：起点在右下角
+        CameraDirection::Right => ((right_x, bottom_y), (right_x - dx, bottom_y)),
+        // 相机左移 = 从左往右拖：起点在左下角
+        CameraDirection::Left => ((left_x, bottom_y), (left_x + dx, bottom_y)),
+        // 相机下移 = 向上拖拽：起点在顶边
+        CameraDirection::Down => {
+            let top_y = client_top + margin_bottom;
+            ((left_x, top_y + dy), (left_x, top_y))
+        }
     }
 }
 
@@ -63,6 +75,7 @@ pub fn move_camera(
     drag_distance: (i32, i32),
     client_left: i32,
     client_top: i32,
+    client_w: i32,
     client_h: i32,
     margin_bottom: i32,
     margin_left: i32,
@@ -74,6 +87,7 @@ pub fn move_camera(
         drag_distance,
         client_left,
         client_top,
+        client_w,
         client_h,
         margin_bottom,
         margin_left,

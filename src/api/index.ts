@@ -12,6 +12,7 @@ import type {
   CaptureLiveEvent,
   CropBox,
   AllCountsResult,
+  FileInfo,
 } from '@/types'
 
 export async function listRegions(): Promise<RegionConfig[]> {
@@ -88,6 +89,32 @@ export async function deleteSession(
     deleteOriginal,
     deleteScreenshot,
   })
+}
+
+/** 删除历史记录中的单张截图（同时删除其缩略图） */
+export async function deleteScreenshot(
+  sessionId: number,
+  screenshotPath: string,
+): Promise<void> {
+  return invoke<void>('delete_screenshot', {
+    sessionId,
+    screenshotPath,
+  })
+}
+
+/** 获取图片文件的字节大小与像素尺寸 */
+export async function getFileInfo(path: string): Promise<FileInfo> {
+  return invoke<FileInfo>('get_file_info', { path })
+}
+
+/** 将文本写入系统剪贴板 */
+export async function copyTextToClipboard(text: string): Promise<void> {
+  return invoke<void>('copy_text_to_clipboard', { text })
+}
+
+/** 将图片文件内容写入系统剪贴板（位图） */
+export async function copyImageToClipboard(path: string): Promise<void> {
+  return invoke<void>('copy_image_to_clipboard', { path })
 }
 
 export async function startCapture(
@@ -184,6 +211,10 @@ export const api = {
   resetData,
   listSessions,
   deleteSession,
+  deleteScreenshot,
+  getFileInfo,
+  copyTextToClipboard,
+  copyImageToClipboard,
   startCapture,
   stopCapture,
   getPreviewImage,

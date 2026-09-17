@@ -41,6 +41,8 @@ html, body, #app {
   --btn-primary-bg: #0e639c;
   --btn-primary-text: #ffffff;
   --scrollbar-bg: #424242;
+  --danger: #a4262c;
+  --danger-hover: #8a1f24;
 }
 
 /* --- Light Theme --- */
@@ -62,6 +64,8 @@ html, body, #app {
   --btn-primary-bg: #00b5e5;
   --btn-primary-text: #ffffff;
   --scrollbar-bg: #dcdcdc;
+  --danger: #e81123;
+  --danger-hover: #c50f1f;
 }
 
 /* --- Scrollbar --- */

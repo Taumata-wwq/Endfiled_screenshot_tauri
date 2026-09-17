@@ -37,8 +37,8 @@ fn row_to_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<CaptureSession> {
         region: row.get(3)?, scroll_mode: row.get(4)?,
         grid_rows: row.get(5)?, grid_cols: row.get(6)?, total_shots: row.get(7)?,
         status: row.get(8)?, original_path: row.get(9)?, exported_path: row.get(10)?,
-        thumbnail_path: row.get(11)?, crop_box: row.get(12)?,
-        output_format: row.get(13)?, jpg_quality: row.get(14)?,
+        thumbnail_path: row.get(11)?, screenshot_thumbnail_path: row.get(12)?,
+        crop_box: row.get(13)?, output_format: row.get(14)?, jpg_quality: row.get(15)?,
     })
 }
 
@@ -80,15 +80,21 @@ impl DbState {
             )?;
             Ok(count > 0)
         };
-        for column in ["capture_offset_y", "template_ref"] {
-            if has_column("region_config", column)? {
-                conn.execute(&format!("ALTER TABLE region_config DROP COLUMN {column}"), [])?;
-            }
+    for column in ["capture_offset_y", "template_ref"] {
+        if has_column("region_config", column)? {
+            conn.execute(&format!("ALTER TABLE region_config DROP COLUMN {column}"), [])?;
         }
+    }
+    if !has_column("capture_session", "screenshot_thumbnail_path")? {
         conn.execute(
-            "DELETE FROM app_setting WHERE key IN ('overlap_max', 'last_aspect_ratio')",
+            "ALTER TABLE capture_session ADD COLUMN screenshot_thumbnail_path TEXT",
             [],
         )?;
+    }
+    conn.execute(
+        "DELETE FROM app_setting WHERE key IN ('overlap_max', 'last_aspect_ratio')",
+        [],
+    )?;
         Ok(())
     }
 
@@ -137,6 +143,7 @@ impl DbState {
                 original_path TEXT,
                 exported_path TEXT,
                 thumbnail_path TEXT,
+                screenshot_thumbnail_path TEXT,
                 crop_box TEXT,
                 output_format TEXT,
                 jpg_quality INTEGER
@@ -412,12 +419,12 @@ impl DbState {
     pub fn insert_session(&self, session: &CaptureSession) -> AppResult<i64> {
         let conn = self.lock_conn()?;
         conn.execute(
-            "INSERT INTO capture_session (started_at, finished_at, region, scroll_mode, grid_rows, grid_cols, total_shots, status, original_path, exported_path, thumbnail_path, crop_box, output_format, jpg_quality)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO capture_session (started_at, finished_at, region, scroll_mode, grid_rows, grid_cols, total_shots, status, original_path, exported_path, thumbnail_path, screenshot_thumbnail_path, crop_box, output_format, jpg_quality)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![session.started_at, session.finished_at, session.region, session.scroll_mode,
                 session.grid_rows, session.grid_cols, session.total_shots, session.status,
                 session.original_path, session.exported_path, session.thumbnail_path,
-                session.crop_box, session.output_format, session.jpg_quality],
+                session.screenshot_thumbnail_path, session.crop_box, session.output_format, session.jpg_quality],
         )?;
         Ok(conn.last_insert_rowid())
     }
@@ -425,18 +432,19 @@ impl DbState {
     pub fn update_session(&self, id: i64, session: &CaptureSession) -> AppResult<()> {
         let conn = self.lock_conn()?;
         conn.execute(
-            "UPDATE capture_session SET finished_at = ?, status = ?, original_path = ?, exported_path = ?, thumbnail_path = ?, crop_box = ?, output_format = ?, jpg_quality = ?, total_shots = ? WHERE id = ?",
+            "UPDATE capture_session SET finished_at = ?, status = ?, original_path = ?, exported_path = ?, thumbnail_path = ?, screenshot_thumbnail_path = ?, crop_box = ?, output_format = ?, jpg_quality = ?, total_shots = ? WHERE id = ?",
             params![session.finished_at, session.status, session.original_path, session.exported_path,
-                session.thumbnail_path, session.crop_box, session.output_format, session.jpg_quality, session.total_shots, id],
+                session.thumbnail_path, session.screenshot_thumbnail_path, session.crop_box,
+                session.output_format, session.jpg_quality, session.total_shots, id],
         )?;
         Ok(())
     }
 
     pub fn update_session_paths(&self, session_id: i64, original_path: Option<&str>,
-        exported_path: Option<&str>, crop_box: Option<&str>) -> AppResult<()> {
+        exported_path: Option<&str>, screenshot_thumbnail_path: Option<&str>, crop_box: Option<&str>) -> AppResult<()> {
         let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let conn = self.lock_conn()?;
-        // exported_path 追加（换行分隔），支持一次会话保存多张裁剪图
+        // exported_path / screenshot_thumbnail_path 均追加（换行分隔），支持一次会话保存多张裁剪图
         conn.execute(
             "UPDATE capture_session SET
                 original_path = COALESCE(?, original_path),
@@ -445,10 +453,28 @@ impl DbState {
                     WHEN exported_path IS NULL OR exported_path = '' THEN ?
                     ELSE exported_path || char(10) || ?
                 END,
+                screenshot_thumbnail_path = CASE
+                    WHEN ? IS NULL THEN screenshot_thumbnail_path
+                    WHEN screenshot_thumbnail_path IS NULL OR screenshot_thumbnail_path = '' THEN ?
+                    ELSE screenshot_thumbnail_path || char(10) || ?
+                END,
                 crop_box = COALESCE(?, crop_box),
                 finished_at = COALESCE(finished_at, ?)
              WHERE id = ?",
-            params![original_path, exported_path, exported_path, exported_path, crop_box, now, session_id],
+            params![original_path,
+                exported_path, exported_path, exported_path,
+                screenshot_thumbnail_path, screenshot_thumbnail_path, screenshot_thumbnail_path,
+                crop_box, now, session_id],
+        )?;
+        Ok(())
+    }
+
+    /// 覆盖写入 session 的截图路径与截图缩略图路径（用于删除单张截图后的回写）
+    pub fn set_session_exported_paths(&self, session_id: i64, exported_path: Option<String>, screenshot_thumbnail_path: Option<String>) -> AppResult<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE capture_session SET exported_path = ?, screenshot_thumbnail_path = ? WHERE id = ?",
+            params![exported_path, screenshot_thumbnail_path, session_id],
         )?;
         Ok(())
     }
@@ -457,7 +483,8 @@ impl DbState {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare("
             SELECT id, started_at, finished_at, region, scroll_mode, grid_rows, grid_cols,
-                   total_shots, status, original_path, exported_path, thumbnail_path, crop_box, output_format, jpg_quality
+                   total_shots, status, original_path, exported_path, thumbnail_path,
+                   screenshot_thumbnail_path, crop_box, output_format, jpg_quality
             FROM capture_session ORDER BY started_at DESC
         ")?;
         let rows = stmt.query_map([], row_to_session)?;
@@ -471,7 +498,7 @@ impl DbState {
         let session = conn.query_row(
             "SELECT id, started_at, finished_at, region, scroll_mode, grid_rows, grid_cols,
                     total_shots, status, original_path, exported_path, thumbnail_path,
-                    crop_box, output_format, jpg_quality
+                    screenshot_thumbnail_path, crop_box, output_format, jpg_quality
              FROM capture_session WHERE id = ?",
             params![session_id], row_to_session,
         ).optional()?;
@@ -485,9 +512,47 @@ impl DbState {
     }
 
     /// 重置所有数据：region_config/app_setting/window_state 恢复默认值；
-    /// include_history=true 时同时清空 capture_session。仅清数据库记录，不删磁盘文件。
+    /// include_history=true 时同时清空 capture_session 并删除其关联的磁盘文件
+    /// （原图 / 截图 / 缩略图一并清理，缩略图始终随记录清理）。
     pub fn reset_data(&self, include_history: bool) -> AppResult<()> {
         let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+
+        // 先收集待删除的磁盘文件路径（清历史时用），随后再执行数据库重置
+        let files_to_delete = if include_history {
+            let conn = self.lock_conn()?;
+            let mut files = Vec::new();
+            let mut stmt = conn.prepare(
+                "SELECT original_path, exported_path, thumbnail_path, screenshot_thumbnail_path FROM capture_session",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (original, exported, thumbnail, screenshot_thumbnail) = row?;
+                for p in [original, thumbnail].into_iter().flatten() {
+                    if !p.is_empty() {
+                        files.push(p);
+                    }
+                }
+                for multi in [exported, screenshot_thumbnail].into_iter().flatten() {
+                    for line in multi.lines() {
+                        let line = line.trim();
+                        if !line.is_empty() {
+                            files.push(line.to_string());
+                        }
+                    }
+                }
+            }
+            files
+        } else {
+            Vec::new()
+        };
+
         let conn = self.lock_conn()?;
         conn.execute("DELETE FROM region_config", [])?;
         Self::insert_default_regions(&conn, &now)?;
@@ -503,6 +568,12 @@ impl DbState {
             params![now])?;
         if include_history {
             conn.execute("DELETE FROM capture_session", [])?;
+        }
+        drop(conn);
+
+        // 数据库已清空，再删除磁盘文件（失败不影响重置流程）
+        for path in files_to_delete {
+            let _ = std::fs::remove_file(path);
         }
 
         Ok(())

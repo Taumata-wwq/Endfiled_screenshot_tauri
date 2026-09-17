@@ -82,49 +82,9 @@
                 {{ statusText(selected.status) }}
               </span>
             </dd>
-
-            <dt>{{ t('history.originalPath') }}</dt>
-            <dd class="path-cell" :title="selected.original_path ?? ''">
-              <span
-                v-if="selected.original_path"
-                class="path-text path-link"
-                @click="openImage(selected.original_path)"
-              >{{ selected.original_path }}</span>
-              <span v-else>—</span>
-            </dd>
-
-            <dt>{{ t('history.exportedPath') }}</dt>
-            <dd class="path-cell">
-              <div v-if="exportedPathList.length" class="path-list">
-                <span
-                  v-for="(p, i) in exportedPathList"
-                  :key="i"
-                  class="path-text path-link"
-                  :title="p"
-                  @click="openImage(p)"
-                >{{ p }}</span>
-              </div>
-              <span v-else>—</span>
-            </dd>
           </dl>
 
           <div class="detail-actions">
-            <button
-              type="button"
-              class="btn"
-              :disabled="!selected.exported_path"
-              @click="openLocation(selected.exported_path)"
-            >
-              {{ t('history.openLocation') }}
-            </button>
-            <button
-              type="button"
-              class="btn"
-              :disabled="!selected.original_path"
-              @click="openLocation(selected.original_path)"
-            >
-              {{ t('history.openOriginalLocation') }}
-            </button>
             <button
               type="button"
               class="btn btn-primary"
@@ -140,13 +100,68 @@
             >
               {{ t('history.deleteRecord') }}
             </button>
+            <button
+              type="button"
+              class="btn"
+              :disabled="!hasExportedPath"
+              @click="openFolder(exportedPathList[0])"
+            >
+              {{ t('history.openLocation') }}
+            </button>
+            <button
+              type="button"
+              class="btn"
+              :disabled="!selected.original_path"
+              @click="openFolder(selected.original_path)"
+            >
+              {{ t('history.openOriginalLocation') }}
+            </button>
           </div>
 
-          <div v-if="thumbUrl" class="detail-thumbnail">
-            <img :src="thumbUrl" :alt="t('history.originalPath')" class="thumbnail-img" />
+          <div v-if="thumbItems.length" class="thumb-grid">
+            <div
+              v-for="(item, i) in thumbItems"
+              :key="i"
+              class="thumb-cell"
+              :title="item.path"
+              @dblclick="openImage(item.path)"
+              @contextmenu.prevent="onThumbContextMenu($event, item)"
+            >
+              <img :src="item.url" :alt="item.name" class="thumb-img" />
+              <span class="thumb-name">{{ item.name }}</span>
+            </div>
           </div>
         </div>
       </section>
+    </div>
+
+    <!-- 缩略图右键菜单 -->
+    <div
+      v-if="ctxMenu"
+      class="ctx-menu"
+      :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
+      @mousedown.stop
+      @contextmenu.prevent
+    >
+      <button
+        v-if="ctxMenu.item.kind === 'original'"
+        type="button"
+        class="ctx-item"
+        @click="onCtxReedit"
+      >{{ t('history.reedit') }}</button>
+      <button
+        v-if="ctxMenu.item.kind === 'screenshot'"
+        type="button"
+        class="ctx-item ctx-danger"
+        @click="onCtxDeleteScreenshot"
+      >{{ t('history.deleteScreenshot') }}</button>
+      <button type="button" class="ctx-item" @click="onCtxOpenLocal">{{ t('history.openLocal') }}</button>
+      <button type="button" class="ctx-item" @click="onCtxOpenLocation">{{ t('history.openInFolder') }}</button>
+      <button type="button" class="ctx-item" @click="onCtxCopyPath">{{ t('history.copyPath') }}</button>
+      <button type="button" class="ctx-item" @click="onCtxCopyImage">{{ t('history.copyImage') }}</button>
+      <div class="ctx-sep" />
+      <div class="ctx-info">{{ sizeText }}</div>
+      <div class="ctx-info">{{ dimensionText }}</div>
     </div>
 
     <div v-if="isOpen" class="modal-overlay" @click.self="closeDeleteDialog">
@@ -175,8 +190,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onActivated, ref, watch } from 'vue'
+import { computed, onMounted, onActivated, onBeforeUnmount, ref, watch } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { api } from '@/api'
 import { useHistoryStore } from '@/stores/history.store'
 import { useCaptureStore } from '@/stores/capture.store'
 import { useUiStore } from '@/stores/ui.store'
@@ -185,7 +201,7 @@ import { useSplitter } from '@/composables/useSplitter'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { openPath, revealItemInDir } from '@/utils/opener'
 import { formatTimestamp } from '@/utils/datetime'
-import type { CaptureSession } from '@/types'
+import type { CaptureSession, FileInfo } from '@/types'
 
 const historyStore = useHistoryStore()
 const captureStore = useCaptureStore()
@@ -297,13 +313,158 @@ async function openImage(path: string) {
   }
 }
 
-/** 当前选中会话的缩略图 URL（优先 thumbnail_path，回退到原图） */
-const thumbUrl = computed<string>(() => {
+/** 打开文件所在文件夹（并选中文件） */
+async function openFolder(path?: string | null) {
+  if (!path) return
+  try {
+    await revealItemInDir(path)
+  } catch (e) {
+    console.error('[HistoryView] 打开文件夹失败:', e)
+  }
+}
+
+// ---- 缩略图右键菜单 ----
+interface CtxMenuState {
+  item: ThumbItem
+  x: number
+  y: number
+  info: FileInfo | null
+}
+const ctxMenu = ref<CtxMenuState | null>(null)
+
+const sizeText = computed<string>(() => {
+  const size = ctxMenu.value?.info?.size
+  if (size == null) return '…'
+  const mb = size / 1024 / 1024
+  const text = mb >= 1 ? `${mb.toFixed(2)} MB` : `${(size / 1024).toFixed(1)} KB`
+  return `${text} (${size} 字节)`
+})
+
+const dimensionText = computed<string>(() => {
+  const info = ctxMenu.value?.info
+  if (!info) return '…'
+  return `${info.width} × ${info.height} px`
+})
+
+function onThumbContextMenu(e: MouseEvent, item: ThumbItem) {
+  e.preventDefault()
+  ctxMenu.value = { item, x: e.clientX, y: e.clientY, info: null }
+  window.addEventListener('mousedown', closeContextMenu)
+  api
+    .getFileInfo(item.path)
+    .then((info) => {
+      // 按路径比对而非对象引用：ref 深度响应式会代理 item，导致引用不再相等
+      if (ctxMenu.value && ctxMenu.value.item.path === item.path) {
+        ctxMenu.value.info = info
+      }
+    })
+    .catch((err) => {
+      console.error('[HistoryView] 获取文件信息失败:', err)
+    })
+}
+
+function closeContextMenu() {
+  ctxMenu.value = null
+  window.removeEventListener('mousedown', closeContextMenu)
+}
+
+async function onCtxOpenLocal() {
+  const path = ctxMenu.value?.item.path
+  closeContextMenu()
+  if (path) await openImage(path)
+}
+
+async function onCtxOpenLocation() {
+  const path = ctxMenu.value?.item.path
+  closeContextMenu()
+  if (path) await openFolder(path)
+}
+
+async function onCtxCopyPath() {
+  const path = ctxMenu.value?.item.path
+  closeContextMenu()
+  if (!path) return
+  try {
+    await api.copyTextToClipboard(path)
+  } catch (e) {
+    console.error('[HistoryView] 复制文件地址失败:', e)
+  }
+}
+
+async function onCtxCopyImage() {
+  const path = ctxMenu.value?.item.path
+  closeContextMenu()
+  if (!path) return
+  try {
+    await api.copyImageToClipboard(path)
+  } catch (e) {
+    console.error('[HistoryView] 复制到剪贴板失败:', e)
+  }
+}
+
+function onCtxReedit() {
+  closeContextMenu()
+  void onReedit()
+}
+
+async function onCtxDeleteScreenshot() {
+  const menu = ctxMenu.value
   const s = selected.value
-  if (!s) return ''
-  const thumbPath = s.thumbnail_path || s.original_path || ''
-  if (!thumbPath) return ''
-  return convertFileSrc(thumbPath.replace(/\\/g, '/'))
+  closeContextMenu()
+  if (!menu || menu.item.kind !== 'screenshot' || !s?.id) return
+  try {
+    await api.deleteScreenshot(s.id, menu.item.path)
+    await historyStore.refresh()
+  } catch (e) {
+    console.error('[HistoryView] 删除截图失败:', e)
+  }
+}
+
+onBeforeUnmount(() => {
+  closeContextMenu()
+})
+
+interface ThumbItem {
+  /** 实际图片路径（双击用本地默认查看器打开） */
+  path: string
+  /** 缩略图 URL */
+  url: string
+  /** 文件名 */
+  name: string
+  /** 图片类型：原图或截图 */
+  kind: 'original' | 'screenshot'
+  /** 截图在 exportedPathList 中的索引（原图为 -1） */
+  index: number
+}
+
+/** 从完整路径提取文件名 */
+function fileName(path: string): string {
+  const parts = path.replace(/\\/g, '/').split('/')
+  return parts[parts.length - 1] || path
+}
+
+/** 当前会话全部图片：原图 + 各截图（历史预览三列网格展示） */
+const thumbItems = computed<ThumbItem[]>(() => {
+  const s = selected.value
+  if (!s) return []
+  const toUrl = (p: string) => convertFileSrc(p.replace(/\\/g, '/'))
+  const items: ThumbItem[] = []
+
+  if (s.original_path) {
+    const thumb = s.thumbnail_path || s.original_path
+    items.push({ path: s.original_path, url: toUrl(thumb), name: fileName(s.original_path), kind: 'original', index: -1 })
+  }
+
+  const thumbPaths = (s.screenshot_thumbnail_path ?? '')
+    .split('\n')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+  exportedPathList.value.forEach((p, i) => {
+    const thumb = thumbPaths[i] || p
+    items.push({ path: p, url: toUrl(thumb), name: fileName(p), kind: 'screenshot', index: i })
+  })
+
+  return items
 })
 
 onMounted(() => {
@@ -357,15 +518,6 @@ async function onReedit() {
     uiStore.setView('capture')
   } catch (e) {
     console.error('[HistoryView] 重新编辑失败:', e)
-  }
-}
-
-async function openLocation(path?: string | null) {
-  if (!path) return
-  try {
-    await revealItemInDir(path)
-  } catch (e) {
-    console.error('[HistoryView] 打开文件位置失败:', e)
   }
 }
 </script>
@@ -580,38 +732,95 @@ async function openLocation(path?: string | null) {
 .kv-grid dt { color: var(--text-secondary); font-weight: normal; }
 .kv-grid dd { color: var(--text-primary); word-break: break-all; }
 
-.path-cell { display: flex; align-items: center; min-width: 0; }
-
-.path-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: "Consolas", "Monaco", monospace;
-  font-size: 12px;
-}
-
-.path-link { cursor: pointer; color: var(--accent); }
-.path-link:hover { text-decoration: underline; }
-.path-list { display: flex; flex-direction: column; gap: 2px; }
-
 .detail-actions { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
 
-.detail-thumbnail {
+.thumb-grid {
   margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.thumb-cell {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: 3px;
-  padding: 8px;
+  padding: 6px;
+  cursor: pointer;
   overflow: hidden;
 }
 
-.thumbnail-img { max-width: 100%; max-height: 360px; object-fit: contain; display: block; }
+.thumb-cell:hover { border-color: var(--accent); }
+
+.thumb-img {
+  width: 100%;
+  height: 80px;
+  object-fit: contain;
+  display: block;
+}
+
+.thumb-name {
+  font-size: 10px;
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 缩略图右键菜单 */
+.ctx-menu {
+  position: fixed;
+  z-index: 2000;
+  min-width: 180px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+}
+
+.ctx-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ctx-item:hover { background: var(--btn-hover-bg); }
+.ctx-item.ctx-danger { color: #ff6b6b; }
+.ctx-item.ctx-danger:hover { background: var(--danger); color: #ffffff; }
+
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.ctx-info {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: text;
+  white-space: nowrap;
+}
+
 .detail-actions .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.btn-danger { background: #e81123; color: #ffffff; border-color: #e81123; }
-.btn-danger:hover:not(:disabled) { background: #c50f1f; border-color: #c50f1f; color: #ffffff; }
+.btn-danger { background: var(--danger); color: #ffffff; border-color: var(--danger); }
+.btn-danger:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); color: #ffffff; }
 
 .modal-overlay {
   position: fixed;

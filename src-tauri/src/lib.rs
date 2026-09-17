@@ -58,6 +58,10 @@ pub fn run() {
             commands::capture::set_preview_path,
             // image
             commands::image::export_image,
+            commands::image::get_file_info,
+            // clipboard
+            commands::clipboard::copy_text_to_clipboard,
+            commands::clipboard::copy_image_to_clipboard,
             // config
             commands::config::list_regions,
             commands::config::upsert_region,
@@ -73,6 +77,7 @@ pub fn run() {
             // history
             commands::history::list_sessions,
             commands::history::delete_session,
+            commands::history::delete_screenshot,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

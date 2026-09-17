@@ -1,6 +1,6 @@
 [package]
 name = "zmd-prtsc-tauri"
-version = "3.2.0"
+version = "3.2.1"
 description = "终末地俯瞰模式截图工具"
 authors = ["Taumata"]
 edition = "2021"
@@ -33,7 +33,10 @@ windows = { version = "0.61", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_Security"
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole"
 ] }
 tauri-plugin-single-instance = "2.4.4"
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }

@@ -121,7 +121,15 @@
           <div class="about-grid">
             <template v-for="item in aboutItems" :key="item.keyKey">
               <span class="about-key">{{ t(item.keyKey) }}</span>
-              <span class="about-val">{{ item.literal ?? (item.valKey ? t(item.valKey) : '') }}</span>
+              <span class="about-val">
+                <a
+                  v-if="item.href"
+                  :href="item.href"
+                  class="about-link"
+                  @click.prevent="openExternal(item.href)"
+                >{{ item.literal ?? (item.valKey ? t(item.valKey) : '') }}</a>
+                <template v-else>{{ item.literal ?? (item.valKey ? t(item.valKey) : '') }}</template>
+              </span>
             </template>
           </div>
         </div>
@@ -197,9 +205,12 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { appDataDir } from '@tauri-apps/api/path'
 import { useSettingsStore } from '@/stores/settings.store'
 import { useConfigStore } from '@/stores/config.store'
+import { useCaptureStore } from '@/stores/capture.store'
+import { useHistoryStore } from '@/stores/history.store'
 import { useI18n } from '@/composables/useI18n'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { api } from '@/api'
@@ -209,6 +220,8 @@ import type { AppSettingKey, AppSettings } from '@/types'
 
 const settingsStore = useSettingsStore()
 const configStore = useConfigStore()
+const captureStore = useCaptureStore()
+const historyStore = useHistoryStore()
 const { t } = useI18n()
 
 /** 当前正在浏览的文件夹 key */
@@ -223,9 +236,9 @@ const defaultThumbnailPlaceholder = computed(() => (dataDir.value ? `${dataDir.v
 
 // 延迟类滑块配置（统一 0.03-0.5 范围，0.005 步长）
 const delaySliders: { key: 'stabilize_delay' | 'screenshot_delay' | 'drag_duration'; labelKey: string; hintKey: string; fallback: number }[] = [
-  { key: 'stabilize_delay', labelKey: 'delay.stabilize', hintKey: 'settings.stabilizeDelayHint', fallback: 0.1 },
-  { key: 'screenshot_delay', labelKey: 'delay.screenshot', hintKey: 'settings.screenshotDelayHint', fallback: 0.1 },
-  { key: 'drag_duration', labelKey: 'delay.dragDuration', hintKey: 'settings.dragDurationHint', fallback: 0.07 },
+  { key: 'stabilize_delay', labelKey: 'delay.stabilize', hintKey: 'settings.stabilizeDelayHint', fallback: 0.09 },
+  { key: 'screenshot_delay', labelKey: 'delay.screenshot', hintKey: 'settings.screenshotDelayHint', fallback: 0.04 },
+  { key: 'drag_duration', labelKey: 'delay.dragDuration', hintKey: 'settings.dragDurationHint', fallback: 0.04 },
 ]
 
 // 拖拽边界滑块配置（整数像素值，0-100 范围）
@@ -258,13 +271,26 @@ const folderInputs = computed(() => [
   },
 ])
 
+const GITHUB_URL = 'https://github.com/Taumata-wwq/ZMD_prtsc_tauri'
+const BILIBILI_URL = 'https://space.bilibili.com/24176056'
+
 // 版本号直接取 APP_VERSION 常量，与 package.json/tauri.conf.json 单一事实源同步
-const aboutItems: { keyKey: string; valKey?: string; literal?: string }[] = [
-  { keyKey: 'about.appName', valKey: 'about.appValue' },
+const aboutItems: { keyKey: string; valKey?: string; literal?: string; href?: string }[] = [
+  { keyKey: 'about.appName', valKey: 'about.appValue', href: GITHUB_URL },
   { keyKey: 'about.version', literal: APP_VERSION },
+  { keyKey: 'about.author', literal: 'Taumata', href: BILIBILI_URL },
   { keyKey: 'about.techStack', valKey: 'about.techStackValue' },
   { keyKey: 'about.license', valKey: 'about.licenseValue' },
 ]
+
+/** 用系统默认浏览器打开外部链接 */
+async function openExternal(url: string) {
+  try {
+    await openUrl(url)
+  } catch (e) {
+    console.error('[SettingsView] 打开链接失败:', e)
+  }
+}
 
 const { isOpen, isConfirming, open, close } = useConfirmDialog()
 const includeHistory = ref(false)
@@ -289,6 +315,9 @@ async function confirmReset() {
       configStore.currentRegionName = settingsStore.settings.last_region
     }
     await configStore.refreshCurrentRegion()
+    // 清除截图预览残留，并同步历史记录列表（清空历史后本地缓存也应清空）
+    captureStore.reset()
+    await historyStore.refresh()
     close()
   } catch (e) {
     console.error('[SettingsView] 重置数据失败:', e)
@@ -547,6 +576,8 @@ onMounted(async () => {
 
 .about-key { color: var(--text-secondary); }
 .about-val { color: var(--text-primary); }
+.about-link { color: var(--accent); text-decoration: none; }
+.about-link:hover { text-decoration: underline; }
 
 .log-panel-wrap {
   flex: 1;
@@ -606,8 +637,8 @@ onMounted(async () => {
   text-align: center;
 }
 
-.browse-btn.btn-danger { background: #e81123; color: #ffffff; border-color: #e81123; }
-.browse-btn.btn-danger:hover:not(:disabled) { background: #c50f1f; border-color: #c50f1f; }
+.browse-btn.btn-danger { background: var(--danger); color: #ffffff; border-color: var(--danger); }
+.browse-btn.btn-danger:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); }
 
 .modal-overlay {
   position: fixed;

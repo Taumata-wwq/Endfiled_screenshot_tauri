@@ -54,6 +54,13 @@ export interface CropBox {
   h: number
 }
 
+/** 图片文件信息（字节大小 + 像素尺寸） */
+export interface FileInfo {
+  size: number
+  width: number
+  height: number
+}
+
 export interface CaptureSession {
   id?: number
   started_at: string
@@ -67,6 +74,7 @@ export interface CaptureSession {
   original_path?: string | null
   exported_path?: string | null
   thumbnail_path?: string | null
+  screenshot_thumbnail_path?: string | null
   crop_box?: string | null
   output_format?: string | null
   jpg_quality?: number | null

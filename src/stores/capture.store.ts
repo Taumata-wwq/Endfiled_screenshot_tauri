@@ -189,6 +189,20 @@ export const useCaptureStore = defineStore('capture', () => {
     logs.value = []
   }
 
+  /** 重置截图会话的瞬时状态（重置数据后清除预览残留显示） */
+  function reset() {
+    revokeBlobUrl(previewImageUrl.value)
+    previewImageUrl.value = ''
+    livePreviewUrl.value = ''
+    currentSessionId.value = null
+    progress.value = null
+    capturedRegion.value = ''
+    capturedScrollMode.value = ''
+    isRunning.value = false
+    isProcessing.value = false
+    logs.value = []
+  }
+
   /** 释放所有事件监听器（组件 unmount 时调用） */
   function dispose() {
     unlisteners.forEach((fn) => {
@@ -217,6 +231,7 @@ export const useCaptureStore = defineStore('capture', () => {
     stop,
     loadFromSession,
     clearLogs,
+    reset,
     setError,
     dispose,
   }

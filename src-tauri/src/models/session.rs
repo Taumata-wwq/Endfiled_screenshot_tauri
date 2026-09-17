@@ -46,6 +46,8 @@ pub struct CaptureSession {
     pub original_path: Option<String>,
     pub exported_path: Option<String>,
     pub thumbnail_path: Option<String>,
+    /// 截图（导出裁剪图）的缩略图路径，换行分隔，与 exported_path 逐行对应
+    pub screenshot_thumbnail_path: Option<String>,
     pub crop_box: Option<String>,
     pub output_format: Option<String>,
     pub jpg_quality: Option<i32>,
@@ -67,6 +69,7 @@ impl CaptureSession {
             original_path: None,
             exported_path: None,
             thumbnail_path: None,
+            screenshot_thumbnail_path: None,
             crop_box: None,
             output_format: None,
             jpg_quality: None,
