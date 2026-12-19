@@ -87,7 +87,7 @@
           <div class="detail-actions">
             <button
               type="button"
-              class="btn btn-primary"
+              class="btn btn-compact btn-accent"
               :disabled="!selected.original_path"
               @click="onReedit"
             >
@@ -95,14 +95,14 @@
             </button>
             <button
               type="button"
-              class="btn btn-danger"
+              class="btn btn-compact btn-danger-solid"
               @click="showDeleteDialog"
             >
               {{ t('history.deleteRecord') }}
             </button>
             <button
               type="button"
-              class="btn"
+              class="btn btn-compact"
               :disabled="!hasExportedPath"
               @click="openFolder(exportedPathList[0])"
             >
@@ -110,7 +110,7 @@
             </button>
             <button
               type="button"
-              class="btn"
+              class="btn btn-compact"
               :disabled="!selected.original_path"
               @click="openFolder(selected.original_path)"
             >
@@ -179,8 +179,8 @@
           </label>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn" @click="closeDeleteDialog">{{ t('common.cancel') }}</button>
-          <button type="button" class="btn btn-danger" :disabled="isConfirming" @click="confirmDelete">
+          <button type="button" class="btn btn-compact" @click="closeDeleteDialog">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn btn-compact btn-danger-solid" :disabled="isConfirming" @click="confirmDelete">
             {{ isConfirming ? '...' : t('common.confirm') }}
           </button>
         </div>
@@ -546,31 +546,6 @@ async function onReedit() {
 .title { font-size: 14px; font-weight: 600; color: var(--text-primary); margin: 0; }
 .toolbar-actions { display: flex; align-items: center; gap: 8px; }
 
-.btn {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-  white-space: nowrap;
-}
-
-.btn:hover:not(:disabled) { background: var(--btn-hover-bg); border-color: var(--accent); }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-.btn-primary {
-  background: var(--accent);
-  color: #ffffff;
-  border-color: var(--accent);
-}
-
-.btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-
 .loading-hint { font-size: 12px; color: var(--text-secondary); }
 .error-hint { font-size: 12px; color: #ff6b6b; cursor: help; }
 
@@ -818,9 +793,6 @@ async function onReedit() {
 }
 
 .detail-actions .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.btn-danger { background: var(--danger); color: #ffffff; border-color: var(--danger); }
-.btn-danger:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); color: #ffffff; }
 
 .modal-overlay {
   position: fixed;

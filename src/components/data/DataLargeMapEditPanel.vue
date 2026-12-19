@@ -34,7 +34,7 @@
           @change="emit('update:area', area)"
         />
         <button
-          class="btn btn-danger btn-sm"
+          class="btn btn-soft btn-danger btn-sm"
           type="button"
           @click="emit('delete:area', area)"
         >{{ t('data.delete') }}</button>
@@ -42,7 +42,7 @@
     </div>
 
     <button
-      class="btn btn-primary btn-sm lm-add-btn"
+      class="btn btn-soft btn-accent btn-sm lm-add-btn"
       type="button"
       @click="emit('add:area')"
     >+ {{ t('data.addArea') }}</button>
@@ -99,51 +99,5 @@ const { t } = useI18n()
 .lm-add-btn {
   align-self: flex-start;
   margin-top: 8px;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-
-.btn:hover {
-  background: var(--bg-tertiary);
-}
-
-.btn-sm {
-  padding: 3px 8px;
-  font-size: 11px;
-}
-
-.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-
-.btn-danger {
-  color: #e81123;
-  border-color: var(--border);
-}
-
-.btn-danger:hover {
-  background: #e81123;
-  color: #fff;
-  border-color: #e81123;
 }
 </style>

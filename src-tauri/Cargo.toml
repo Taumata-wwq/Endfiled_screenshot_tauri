@@ -1,20 +1,35 @@
 [package]
 name = "zmd-prtsc-tauri"
-version = "3.2.1"
+version = "3.3.0"
 description = "终末地俯瞰模式截图工具"
 authors = ["Taumata"]
 edition = "2021"
 
 [lib]
 name = "zmd_prtsc_tauri_lib"
-# 不含 cdylib：MinGW 对 cdylib 导出符号数有 65535 上限，windows crate 依赖会超出
-crate-type = ["staticlib", "rlib"]
+# 桌面端仅需 rlib；不含 cdylib：MinGW 对 cdylib 导出符号数有 65535 上限，windows crate 依赖会超出
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
+
+# 必须显式声明 custom-protocol，否则 release 构建会静默产出一个「打不开窗口」的二进制。
+#
+# 背景：tauri-build 通过 cfg(dev) 决定前端来源——
+#   有 custom-protocol -> 内嵌 dist/，用 tauri:// 协议加载；
+#   没有               -> 指向 tauri.conf.json 的 devUrl（http://localhost:1420）。
+# 而 Cargo 没有「release 自动启用某 feature」的能力，只有 tauri build
+# （npm run tauri:build）会注入 --features custom-protocol。直接跑
+#   cargo build --release
+# 会得到带 cargo:rustc-cfg=dev 的产物：它去连一个并不存在的 dev server，
+# 前端初始化永远走不到 App.vue 的 getCurrentWindow().show()，而窗口在
+# tauri.conf.json 里是 "visible": false —— 于是进程活着、窗口永不出现。
+#
+# 实测（本轮验收时踩到）：旧产物包含 "localhost:1420" 且无内嵌 assets；
+# 加上该 feature 后不再有 cfg(dev)，内嵌 assets/index-*.js，窗口正常显示。
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -23,7 +38,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 chrono = "0.4"
 rand = "0.8"
 image = "0.25"
-rayon = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
@@ -41,6 +55,12 @@ windows = { version = "0.61", features = [
 tauri-plugin-single-instance = "2.4.4"
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 
+# 见上方 [dependencies] 里 tauri 后面的说明：default 打开 custom-protocol，
+# 让 `cargo build --release` 与 `tauri build` 产出等价的、能显示窗口的二进制。
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [profile.release]
 opt-level = 3
 lto = true
@@ -54,10 +74,34 @@ panic = "unwind"
 [profile.test]
 debug = false
 
-# dev 构建对依赖启用优化：JPEG 编码等重计算在 dev 模式下接近 release 速度
-# （否则 debug 档的编码比 release 慢 10-20 倍，表现为截图后处理等待 10s+）
+# dev 档依赖优化：只对运行期真正吃 CPU 的库开优化。
+#
+# 原先对**所有**依赖开 opt-level=2，但那会让 windows / wry / tauri 这类体量极大的
+# 胶水层在代码生成时占用巨量内存。本机内存受限（16GB，常驻软件占用后可用常不足 3GB），
+# 多个超大 crate 并发编译即耗尽内存，rustc 以
+#   `memory allocation of N bytes failed`（中止码 STATUS_STACK_BUFFER_OVERRUN 0xc0000409）
+# 崩溃，并在 target/ 里留下不完整的产物，导致后续构建连锁报
+#   `only metadata stub found for rlib dependency core/std` / `can't find crate for X`
+# 这类误导性错误（同一个 crate 单独构建反而能过）。
+#
+# 因此改为：默认 opt-level = 0（编译快、内存低），只把截图后处理/存储这几条
+# 运行期热路径的库单独提上来——它们才是当初加 opt-level=2 的原因。
 [profile.dev.package."*"]
+opt-level = 0
+
+# 截图后处理的 JPEG 编码（dev 下占大头）
+[profile.dev.package.jpeg-encoder]
+opt-level = 2
+[profile.dev.package.image]
+opt-level = 2
+# 历史记录/配置读写
+[profile.dev.package."libsqlite3-sys"]
 opt-level = 2
 
+# 本机内存受限。默认 debug = 2 会让 rustc 代码生成阶段的内存峰值超过可用内存。
+# debug = 1（仅行号表）保留行号级回溯，debuginfo 体积与内存大幅下降；
+# codegen-units 由默认 256 降到 4，限制 rustc 内部并行代码生成线程数，压低峰值。
 [profile.dev]
 opt-level = 1
+debug = 1
+codegen-units = 4

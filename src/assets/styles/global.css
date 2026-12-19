@@ -40,9 +40,11 @@ html, body, #app {
   --btn-text: #cccccc;
   --btn-primary-bg: #0e639c;
   --btn-primary-text: #ffffff;
+  --btn-radius: 3px;
   --scrollbar-bg: #424242;
   --danger: #a4262c;
   --danger-hover: #8a1f24;
+  --warning: #e5a23c;
 }
 
 /* --- Light Theme --- */
@@ -66,6 +68,7 @@ html, body, #app {
   --scrollbar-bg: #dcdcdc;
   --danger: #e81123;
   --danger-hover: #c50f1f;
+  --warning: #9a6700;
 }
 
 /* --- Scrollbar --- */
@@ -99,7 +102,7 @@ input, textarea, .selectable { user-select: text; -webkit-user-select: text; }
   background: var(--btn-bg);
   color: var(--btn-text);
   border: 1px solid var(--border);
-  border-radius: 2px;
+  border-radius: var(--btn-radius);
   cursor: pointer;
   font-size: 13px;
   font-family: inherit;
@@ -119,6 +122,121 @@ input, textarea, .selectable { user-select: text; -webkit-user-select: text; }
 .btn-primary:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+}
+
+/* --- 共享按钮变体（各视图原本各自重复定义 .btn，此处统一收敛） ---
+   以下变体均与全局 .btn 组合使用，如 class="btn btn-compact"。
+   选择器写成 .btn.xxx 复合形式，保证与 .btn:hover 同权重时按源码顺序稳定覆盖。 */
+
+/* 紧凑工具栏按钮：HistoryView 顶部工具栏与详情操作区（原局部 .btn） */
+.btn.btn-compact {
+  height: 28px;
+  padding: 0 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.btn.btn-compact:hover:not(:disabled) {
+  background: var(--btn-hover-bg);
+  border-color: var(--accent);
+}
+
+.btn.btn-compact:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* .btn.btn-compact（0,2,0）优先级高于 .btn-primary（0,1,0），会导致
+   class="btn btn-compact btn-primary" 的主色被覆盖；此处显式补回主色。 */
+.btn.btn-compact.btn-primary {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--btn-primary-bg);
+}
+
+.btn.btn-compact.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* 超小尺寸按钮：SettingsView 的浏览/确认按钮（原局部 .browse-btn） */
+.btn.btn-xs {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.btn.btn-xs:hover:not(:disabled) {
+  background: var(--btn-hover-bg);
+  border-color: var(--accent);
+}
+
+.btn.btn-xs:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 面板次要按钮：数据编辑面板（原 DataLargeMapEditPanel 局部 .btn） */
+.btn.btn-soft {
+  padding: 4px 10px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12px;
+  transition: all 0.12s ease;
+}
+
+.btn.btn-soft:hover {
+  background: var(--bg-tertiary);
+}
+
+/* 小尺寸修饰（与 .btn-soft 组合使用） */
+.btn.btn-sm {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+/* 强调色按钮：以 --accent 填充。注意暗色主题下 --accent(#00b5e5) 与
+   全局 .btn-primary 使用的 --btn-primary-bg(#0e639c) 取值不同，故单独命名，
+   避免沿用 .btn-primary 造成颜色变化。 */
+.btn.btn-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn.btn-accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* 描边危险按钮：数据编辑面板的删除按钮（红字描边，hover 反色填充） */
+.btn.btn-danger {
+  color: #e81123;
+  border-color: var(--border);
+}
+
+.btn.btn-danger:hover {
+  background: #e81123;
+  color: #fff;
+  border-color: #e81123;
+}
+
+/* 实心危险按钮：HistoryView / SettingsView 的删除、重置按钮（原局部 .btn-danger 填充写法） */
+.btn.btn-danger-solid {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+}
+
+.btn.btn-danger-solid:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+  color: #ffffff;
 }
 
 /* --- 数据编辑面板共享样式（DataLargeMapEditPanel / DataRegionEditPanel） --- */
@@ -151,7 +269,7 @@ input, textarea, .selectable { user-select: text; -webkit-user-select: text; }
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--input-border);
-  border-radius: 3px;
+  border-radius: var(--btn-radius);
   background: var(--input-bg);
   color: var(--text-primary);
   font-size: 12px;

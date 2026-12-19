@@ -408,7 +408,7 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--btn-radius);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-size: 12px;

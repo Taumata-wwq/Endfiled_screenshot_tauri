@@ -87,7 +87,7 @@
           <div class="si-row">
             <span class="si-label">{{ t(item.labelKey) }}</span>
             <div class="si-right">
-              <button class="browse-btn" :disabled="browsingFolder === item.target" @click="onBrowseFolder(item.target)">
+              <button class="btn btn-xs" :disabled="browsingFolder === item.target" @click="onBrowseFolder(item.target)">
                 {{ browsingFolder === item.target ? '...' : t('capture.selectDir') }}
               </button>
             </div>
@@ -142,7 +142,7 @@
             <span class="si-label">{{ t('settings.resetData') }}</span>
             <div class="si-right">
               <button
-                class="browse-btn btn-danger"
+                class="btn btn-xs btn-danger-solid"
                 :disabled="isConfirming"
                 @click="showResetDialog"
               >
@@ -192,8 +192,8 @@
           <span>{{ t('settings.resetIncludeHistory') }}</span>
         </label>
         <div class="modal-actions">
-          <button type="button" class="browse-btn" :disabled="isConfirming" @click="closeResetDialog">{{ t('common.cancel') }}</button>
-          <button type="button" class="browse-btn btn-danger" :disabled="isConfirming" @click="confirmReset">
+          <button type="button" class="btn btn-xs" :disabled="isConfirming" @click="closeResetDialog">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn btn-xs btn-danger-solid" :disabled="isConfirming" @click="confirmReset">
             {{ isConfirming ? '...' : t('common.confirm') }}
           </button>
         </div>
@@ -549,23 +549,6 @@ onMounted(async () => {
 .si-input:focus { border-color: var(--accent); }
 .si-hint { font-size: 10px; color: var(--text-muted); line-height: 1.4; word-break: break-all; }
 
-.browse-btn {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  font-size: 11px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-  white-space: nowrap;
-}
-
-.browse-btn:hover:not(:disabled) { background: var(--btn-hover-bg); border-color: var(--accent); }
-.browse-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
 .about-grid {
   display: grid;
   grid-template-columns: 100px 1fr;
@@ -636,9 +619,6 @@ onMounted(async () => {
   font-size: 11px;
   text-align: center;
 }
-
-.browse-btn.btn-danger { background: var(--danger); color: #ffffff; border-color: var(--danger); }
-.browse-btn.btn-danger:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); }
 
 .modal-overlay {
   position: fixed;

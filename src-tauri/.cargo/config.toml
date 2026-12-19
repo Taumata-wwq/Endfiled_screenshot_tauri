@@ -1,0 +1,13 @@
+# 限制并行编译任务数。
+#
+# 本机物理内存 16GB，常有软件占用 7GB 以上，实际可用常不足 5GB。
+# cargo 默认按逻辑核心数（本机 8）并行启动 rustc，遇到 windows / wry / tauri
+# 这类超大 crate 同时进入代码生成时，内存峰值会超过可用内存，rustc 于是以
+#   `memory allocation of N bytes failed`（OOM）中断，
+#   或抛出 `only metadata stub found for rlib dependency core` 一类的误导性诊断
+#   （被 OOM 连带破坏的 crate 会报这种错，单独构建同一 crate 却能秒过）。
+#
+# 压到物理核心数以内可显著降低峰值；代价只是首次全量构建略慢，
+# 之后的增量构建（只重编本 crate）不受影响。
+[build]
+jobs = 3
