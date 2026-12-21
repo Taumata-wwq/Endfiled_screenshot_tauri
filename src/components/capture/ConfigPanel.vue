@@ -103,6 +103,72 @@
           </div>
         </div>
 
+        <div class="field-group" :title="t('settings.captureRegionHint')">
+          <div class="field-label-row">
+            <span class="field-label">{{ t('settings.captureRegionGroup') }}</span>
+            <button
+              type="button"
+              class="label-reset-btn"
+              :disabled="captureStore.isRunning"
+              @click="resetCaptureRegion"
+            >
+              {{ t('settings.captureRegionReset') }}
+            </button>
+          </div>
+          <div class="range-row">
+            <span class="range-axis" :title="t('settings.captureRegionX')">X</span>
+            <input
+              type="range"
+              class="range-slider"
+              min="20"
+              max="75"
+              step="0.1"
+              :value="getCaptureRegionPercent('x')"
+              :disabled="captureStore.isRunning"
+              :title="t('settings.captureRegionX')"
+              @input="onCaptureRegionSlider('x', ($event.target as HTMLInputElement).value)"
+            />
+            <input
+              type="number"
+              class="field-input range-number"
+              min="20"
+              max="75"
+              step="0.1"
+              :value="getCaptureRegionPercent('x')"
+              :disabled="captureStore.isRunning"
+              :title="t('settings.captureRegionX')"
+              @change="onCaptureRegionInput('x', $event)"
+            />
+            <span class="range-unit">%</span>
+          </div>
+          <div class="range-row">
+            <span class="range-axis" :title="t('settings.captureRegionY')">Y</span>
+            <input
+              type="range"
+              class="range-slider"
+              min="20"
+              max="75"
+              step="0.1"
+              :value="getCaptureRegionPercent('y')"
+              :disabled="captureStore.isRunning"
+              :title="t('settings.captureRegionY')"
+              @input="onCaptureRegionSlider('y', ($event.target as HTMLInputElement).value)"
+            />
+            <input
+              type="number"
+              class="field-input range-number"
+              min="20"
+              max="75"
+              step="0.1"
+              :value="getCaptureRegionPercent('y')"
+              :disabled="captureStore.isRunning"
+              :title="t('settings.captureRegionY')"
+              @change="onCaptureRegionInput('y', $event)"
+            />
+            <span class="range-unit">%</span>
+          </div>
+        </div>
+
         <div class="field-group">
           <label class="field-label">{{ t('capture.outputFormat') }}</label>
           <select
@@ -134,11 +200,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useConfigStore } from '@/stores/config.store'
 import { useSettingsStore } from '@/stores/settings.store'
 import { useCaptureStore } from '@/stores/capture.store'
 import { useI18n } from '@/composables/useI18n'
+import { CAPTURE_REGION_DEFAULTS as DEFAULT_CAPTURE_REGION } from '@/constants'
 import type { RegionConfig, AppSettingKey, AppSettings } from '@/types'
 import { buildRegionName, stripCategoryPrefix, getCategoryPrefix } from '@/utils/regionName'
 
@@ -452,6 +519,71 @@ async function saveGridEdit() {
   }
 }
 
+// ---- 截取范围：存小数、按百分比 20%~75% 展示 ----
+type CaptureRegionAxis = 'x' | 'y'
+const CAPTURE_REGION_MIN_PCT = 20
+const CAPTURE_REGION_MAX_PCT = 75
+const CAPTURE_REGION_KEYS: Record<CaptureRegionAxis, { key: 'capture_region_x' | 'capture_region_y'; value: number }> = {
+  x: { key: 'capture_region_x', value: DEFAULT_CAPTURE_REGION.x },
+  y: { key: 'capture_region_y', value: DEFAULT_CAPTURE_REGION.y },
+}
+
+function getCaptureRegionPercent(axis: CaptureRegionAxis): number {
+  const { key, value: fallback } = CAPTURE_REGION_KEYS[axis]
+  const v = settingsStore.settings?.[key] ?? fallback
+  return Math.round(v * 1000) / 10
+}
+
+let captureRegionRefreshTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleCaptureRegionRefresh() {
+  if (captureRegionRefreshTimer) clearTimeout(captureRegionRefreshTimer)
+  captureRegionRefreshTimer = setTimeout(async () => {
+    captureRegionRefreshTimer = null
+    try {
+      await configStore.refreshCurrentRegion()
+    } catch (e) {
+      console.error('[ConfigPanel] 刷新当前区域配置失败:', e)
+    }
+  }, 120)
+}
+
+async function applyCaptureRegion(axis: CaptureRegionAxis, percent: number) {
+  const { key } = CAPTURE_REGION_KEYS[axis]
+  const clamped = Math.min(CAPTURE_REGION_MAX_PCT, Math.max(CAPTURE_REGION_MIN_PCT, percent))
+  const rounded = Math.round(clamped * 10) / 10
+  try {
+    await settingsStore.update(key, rounded / 100)
+    scheduleCaptureRegionRefresh()
+  } catch (e) {
+    console.error(`[ConfigPanel] 更新 ${key} 失败:`, e)
+  }
+}
+
+function onCaptureRegionSlider(axis: CaptureRegionAxis, raw: string) {
+  const num = parseFloat(raw)
+  if (Number.isFinite(num)) void applyCaptureRegion(axis, num)
+}
+
+function onCaptureRegionInput(axis: CaptureRegionAxis, event: Event) {
+  const el = event.target as HTMLInputElement
+  const num = parseFloat(el.value)
+  const fallbackPct = getCaptureRegionPercent(axis)
+  const pct = Number.isFinite(num)
+    ? Math.min(CAPTURE_REGION_MAX_PCT, Math.max(CAPTURE_REGION_MIN_PCT, Math.round(num * 10) / 10))
+    : fallbackPct
+  el.value = String(pct)
+  void applyCaptureRegion(axis, pct)
+}
+
+function resetCaptureRegion() {
+  void applyCaptureRegion('x', CAPTURE_REGION_KEYS.x.value * 100)
+  void applyCaptureRegion('y', CAPTURE_REGION_KEYS.y.value * 100)
+}
+
+onBeforeUnmount(() => {
+  if (captureRegionRefreshTimer) clearTimeout(captureRegionRefreshTimer)
+})
+
 async function onFormatChange(value: 'JPG' | 'PNG') {
   await persistSetting('output_format', value)
 }
@@ -559,9 +691,61 @@ async function onJpgQualityChange(value: number) {
   user-select: none;
 }
 
-/* JPG 质量拖拽条 */
-.quality-slider {
-  width: 100%;
+/* 截取范围：与左侧栏其他字段同构 */
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.label-reset-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.label-reset-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.label-reset-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.range-axis,
+.range-unit {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.range-number {
+  width: 52px;
+  flex: 0 0 52px;
+  padding: 4px 6px;
+  font-size: 11px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 滑块：JPG 质量与截取范围共用样式 */
+.quality-slider,
+.range-slider {
   height: 4px;
   -webkit-appearance: none;
   appearance: none;
@@ -571,7 +755,23 @@ async function onJpgQualityChange(value: number) {
   cursor: pointer;
 }
 
-.quality-slider::-webkit-slider-thumb {
+.quality-slider {
+  width: 100%;
+}
+
+.range-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.quality-slider:disabled,
+.range-slider:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.quality-slider::-webkit-slider-thumb,
+.range-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 12px;
@@ -582,7 +782,8 @@ async function onJpgQualityChange(value: number) {
   border: 1px solid var(--bg-primary);
 }
 
-.quality-slider::-moz-range-thumb {
+.quality-slider::-moz-range-thumb,
+.range-slider::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border-radius: 50%;

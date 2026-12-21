@@ -137,6 +137,16 @@ impl AutoCapture {
 
         let total = (region.grid_rows as u32) * (region.grid_cols as u32);
 
+        // 采集任务级清理：任务开始先清除可能残留的中键状态，任何结束路径（成功/报错/panic）都松开中键
+        struct MouseCleanupGuard;
+        impl Drop for MouseCleanupGuard {
+            fn drop(&mut self) {
+                input::release_middle_button();
+            }
+        }
+        input::release_middle_button();
+        let _mouse_cleanup = MouseCleanupGuard;
+
         self.is_running.store(true, Ordering::SeqCst);
         let _ = self.stitch_done_tx.send_replace(None);
 

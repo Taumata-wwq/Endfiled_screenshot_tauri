@@ -28,6 +28,8 @@ pub async fn start_capture(
             "CAPTURE_IN_PROGRESS",
         ));
     }
+    // 防御性清理：若上次异常退出遗留中键按下，先补发松开再开始本次采集
+    crate::services::input::release_middle_button();
 
     // 数据库只存 0次记录，指定次数的配置需实时推导
     let mut region = match db.derive_region_from_target(&region_name, "16:9", &scroll_mode)? {

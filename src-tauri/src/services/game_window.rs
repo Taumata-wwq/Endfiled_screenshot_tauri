@@ -3,9 +3,15 @@ use std::sync::Mutex;
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    keybd_event, SetFocus, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetWindowTextLengthW, GetWindowTextW, IsIconic,
-    IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    BringWindowToTop, EnumWindows, GetClientRect, GetForegroundWindow, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
 };
 
 /// 窗口信息（游戏窗口检测返回）
@@ -178,7 +184,11 @@ pub fn get_client_rect(hwnd_raw: isize) -> AppResult<ClientRect> {
     })
 }
 
-/// 激活窗口（不置顶）：恢复最小化 + 激活到前台让游戏获取焦点，不用 HWND_TOPMOST 避免遮挡其他窗口
+/// 激活窗口：恢复最小化并可靠地切换到前台让游戏获取焦点。
+///
+/// 在软件内点击「开始」时本应用仍处于前台，Windows 前台锁可能拦截
+/// `SetForegroundWindow`（而游戏内按 F3 时游戏本来就在前台，所以不会触发）。
+/// 这里依次尝试：附加前台线程输入队列 → 模拟 ALT 解锁 → 短暂置顶后立即恢复。
 pub fn activate_window() -> AppResult<()> {
     let hwnd_raw = (*CACHED_HWND.lock().unwrap())
         .ok_or_else(|| AppError::new("未找到游戏窗口句柄", "WINDOW_FIND_FAILED"))?;
@@ -198,11 +208,58 @@ pub fn activate_window() -> AppResult<()> {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetForegroundWindow(hwnd);
+
+        if GetForegroundWindow() != hwnd {
+            let _ = SetForegroundWindow(hwnd);
+        }
+
+        // 1) 附加前台线程到当前线程的输入队列后再尝试激活/聚焦
+        if GetForegroundWindow() != hwnd {
+            let fg = GetForegroundWindow();
+            let fg_thread = if fg.0.is_null() {
+                0
+            } else {
+                GetWindowThreadProcessId(fg, None)
+            };
+            let cur_thread = GetCurrentThreadId();
+            let attached = fg_thread != 0
+                && fg_thread != cur_thread
+                && AttachThreadInput(cur_thread, fg_thread, true).as_bool();
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+            if attached {
+                let _ = AttachThreadInput(cur_thread, fg_thread, false);
+            }
+        }
+
+        // 2) 模拟一次 ALT 按键，解除 Windows 前台锁后重试
+        if GetForegroundWindow() != hwnd {
+            keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+            keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = BringWindowToTop(hwnd);
+        }
+
+        // 3) 最后兜底：短暂置顶再立刻取消置顶（不改变位置/大小/最大化状态）
+        if GetForegroundWindow() != hwnd {
+            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        }
     }
 
     // 等待 500ms 让窗口完成激活（避免过长延迟）
     std::thread::sleep(std::time::Duration::from_millis(500));
 
+    let foreground_ok = unsafe { GetForegroundWindow() == hwnd };
+    if !foreground_ok {
+        return Err(AppError::new(
+            "无法将终末地窗口切换到前台，请点击一次游戏窗口或稍后重试",
+            "WINDOW_ACTIVATE_FAILED",
+        ));
+    }
     Ok(())
 }

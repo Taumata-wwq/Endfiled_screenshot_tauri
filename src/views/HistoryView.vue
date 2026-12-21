@@ -538,7 +538,9 @@ async function onReedit() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 12px;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
 }

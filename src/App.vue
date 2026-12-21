@@ -54,6 +54,7 @@ import SettingsView from './views/SettingsView.vue'
 import { useSettingsStore } from '@/stores/settings.store'
 import { useConfigStore } from '@/stores/config.store'
 import { useCaptureStore } from '@/stores/capture.store'
+import { useUpdateStore } from '@/stores/update.store'
 import { useUiStore, type ViewKey } from '@/stores/ui.store'
 import { useI18n } from '@/composables/useI18n'
 import { formatDateTime } from '@/utils/datetime'
@@ -63,6 +64,7 @@ import type { CaptureLog } from '@/types'
 const settingsStore = useSettingsStore()
 const configStore = useConfigStore()
 const captureStore = useCaptureStore()
+const updateStore = useUpdateStore()
 const uiStore = useUiStore()
 const { t } = useI18n()
 
@@ -200,6 +202,11 @@ onMounted(async () => {
     await getCurrentWindow().show()
   } catch (e) {
     console.warn('[ZMD] 窗口显示失败:', e)
+  }
+
+  // 后台自动检查更新（不阻塞启动，失败时静默）
+  if (settingsStore.settings?.auto_check_update && !updateStore.checked) {
+    void updateStore.checkAndDownload(true)
   }
 })
 

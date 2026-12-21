@@ -35,7 +35,10 @@ pub struct DefaultRegion {
 /// `derive_region_from_target` 的实时推导共用同一算法，杜绝两套数据漂移。
 /// 客户端参考视口 1920×1080 与 overlap_min=0.0 为全局默认推导基准。
 fn base_region(name: &str, category: &str, target_w: i32, target_h: i32) -> DefaultRegion {
-    let derived = scroll_mode::derive_from_target(1920, 1080, "0次", target_w, target_h, 0.0)
+    let derived = scroll_mode::derive_from_target(
+        1920, 1080, "0次", target_w, target_h, 0.0,
+        scroll_mode::CAPTURE_REGION_X, scroll_mode::CAPTURE_REGION_Y,
+    )
         .unwrap_or_else(|| {
             panic!("内置区域 {name} 的 target {target_w}x{target_h} 无法推导，请检查常量")
         });
@@ -60,11 +63,12 @@ fn base_region(name: &str, category: &str, target_w: i32, target_h: i32) -> Defa
 /// 默认区域配置列表
 ///
 /// 返回所有内置区域：基建区域、大地图子区域、自定义。
-/// 包含 8 个基建区域、6 个大地图四号谷地子区域、8 个大地图武陵子区域、1 个自定义区域。
+/// 包含 9 个基建区域、6 个大地图四号谷地子区域、8 个大地图武陵子区域、1 个自定义区域。
 pub fn default_regions() -> Vec<DefaultRegion> {
     vec![
         // 基建区域（布局参数由 target 推导生成）
         base_region("武陵-武陵城", "武陵", 10100, 10100),
+        base_region("武陵-旧水坝", "武陵", 8700, 8700),
         base_region("武陵-景玉谷", "武陵", 7200, 7200),
         base_region("武陵-首敦", "武陵", 7200, 7200),
         base_region("武陵-应龙关", "武陵", 7200, 7200),

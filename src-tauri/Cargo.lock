@@ -5894,6 +5894,7 @@ dependencies = [
  "rand 0.8.7",
  "rusqlite",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

@@ -13,4 +13,4 @@ pub mod stitcher;
 pub mod uac;
 pub mod window_state;
 
-pub use shared::{emit_log, resolve_unique_path};
+pub use shared::{emit_log, resolve_unique_path, thumbnail_file_name};

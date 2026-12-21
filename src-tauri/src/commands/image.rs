@@ -103,7 +103,7 @@ fn generate_crop_thumbnail(
 ) -> Option<String> {
     let thumb_bytes = stitcher::generate_thumbnail(rgba, 400).ok()?;
     let stem = unique_path.file_stem().and_then(|s| s.to_str()).unwrap_or("crop");
-    let thumb_path = thumbnail_dir.join(format!("{}.jpg", stem));
+    let thumb_path = thumbnail_dir.join(crate::services::thumbnail_file_name(stem));
     std::fs::create_dir_all(thumbnail_dir).ok()?;
     std::fs::write(&thumb_path, &thumb_bytes).ok()?;
     Some(thumb_path.to_string_lossy().to_string())

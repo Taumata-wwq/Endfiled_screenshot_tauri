@@ -67,6 +67,12 @@ pub fn resolve_unique_path(path: &Path) -> PathBuf {
     }
 }
 
+/// 缩略图文件名：统一在源文件名后追加 `_thumb` 后缀。
+/// 当用户把原图/截图/缩略图目录设为同一地址且输出 JPG 时，避免缩略图覆盖原图。
+pub fn thumbnail_file_name(stem: &str) -> String {
+    format!("{}_thumb.jpg", stem)
+}
+
 /// capture:live 事件 payload（合并线程节流推送的实时预览帧）
 #[derive(Debug, Clone, Serialize)]
 pub struct LivePreviewPayload {
@@ -99,4 +105,15 @@ pub fn emit_status(app_handle: &AppHandle, is_running: bool, current: u32, total
         region: region.to_string(),
     };
     let _ = app_handle.emit("capture:status", payload);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::thumbnail_file_name;
+
+    #[test]
+    fn thumbnail_file_name_has_suffix() {
+        assert_eq!(thumbnail_file_name("武陵_20260101_0次"), "武陵_20260101_0次_thumb.jpg");
+        assert_ne!(thumbnail_file_name("foo"), "foo.jpg");
+    }
 }

@@ -142,6 +142,7 @@
 import { ref, computed, onMounted, onUnmounted, onDeactivated } from 'vue'
 import { api } from '@/api'
 import { useConfigStore, sortRegions } from '@/stores/config.store'
+import { useSettingsStore } from '@/stores/settings.store'
 import { useI18n } from '@/composables/useI18n'
 import { useSplitter } from '@/composables/useSplitter'
 import { useRegionTree } from '@/composables/useRegionTree'
@@ -155,6 +156,7 @@ import type { RegionGroup, LargeMapArea } from '@/composables/useRegionTree'
 import { stripCategoryPrefix, getCategoryPrefix } from '@/utils/regionName'
 
 const configStore = useConfigStore()
+const settingsStore = useSettingsStore()
 const { t } = useI18n()
 
 const regions = ref<RegionConfig[]>([])
@@ -462,7 +464,8 @@ function createEmptyBase(category: string, name: string): RegionConfig {
     grid_rows: 2, grid_cols: 2,
     overlap_x: 0.001, overlap_y: 0.001,
     drag_x: 905, drag_y: 525,
-    capture_region_x: 0.626, capture_region_y: 0.648,
+    capture_region_x: settingsStore.settings?.capture_region_x ?? 0.626,
+    capture_region_y: settingsStore.settings?.capture_region_y ?? 0.648,
     target_w: 0, target_h: 0,
     sub_map: null,
     created_at: now, updated_at: now,
@@ -544,7 +547,9 @@ onUnmounted(() => {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  padding: 8px 12px;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
 }

@@ -18,7 +18,8 @@ use crate::models::setting::SettingsMap;
 use crate::services::auto_capture::AutoCapture;
 use crate::services::persistence::DbState;
 use crate::services::shared::{
-    emit_log, emit_status, flow_log, now_str, resolve_unique_path, PreviewReadyPayload,
+    emit_log, emit_status, flow_log, now_str, resolve_unique_path, thumbnail_file_name,
+    PreviewReadyPayload,
 };
 use crate::services::stitcher;
 
@@ -124,7 +125,7 @@ pub async fn handle_capture_result(
                                 .and_then(|s| s.to_str())
                                 .unwrap_or(&filename);
                             let thumb_path =
-                                thumbnail_folder.join(format!("{}.jpg", thumb_stem));
+                                thumbnail_folder.join(thumbnail_file_name(thumb_stem));
                             let thumb_str = match fs::write(&thumb_path, &thumb_bytes) {
                                 Ok(_) => Some(thumb_path.to_string_lossy().to_string()),
                                 Err(e) => {

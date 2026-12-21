@@ -99,6 +99,8 @@ pub fn init_window_state_listener(app: &AppHandle) -> AppResult<()> {
                 save_debounced(app, last).await;
             });
         } else if matches!(event, WindowEvent::CloseRequested { .. }) {
+            // 关闭前同步释放中键，避免关闭窗口/退出应用时采集线程被中断导致鼠标捕获卡死
+            crate::services::input::release_middle_button();
             // 关闭时立即保存（不防抖）
             let app = app_handle.clone();
             tauri::async_runtime::spawn(async move {

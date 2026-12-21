@@ -89,6 +89,38 @@ pub(crate) fn sendinput_middle_up() {
     }
 }
 
+/// 主动兜底释放中键。用于应用启动、采集开始/结束、窗口关闭前，
+/// 清理异常中断可能遗留的「中键按下」状态，避免目标窗口持续持有鼠标捕获。
+pub fn release_middle_button() {
+    sendinput_middle_up();
+}
+
+/// 中键按下 RAII 守卫：无论正常结束、出错返回还是线程 panic，
+/// Drop 时都会补发一次 MIDDLEUP，避免游戏窗口因收不到松开事件而卡住鼠标捕获。
+struct MiddleButtonGuard {
+    active: bool,
+}
+
+impl MiddleButtonGuard {
+    fn press() -> Self {
+        sendinput_middle_down();
+        Self { active: true }
+    }
+
+    fn release(&mut self) {
+        if self.active {
+            sendinput_middle_up();
+            self.active = false;
+        }
+    }
+}
+
+impl Drop for MiddleButtonGuard {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 /// 平滑插值移动鼠标：按 16ms 间隔（约 60Hz）生成中间点逐点发送，模拟真实移动轨迹
 fn interpolate_move_abs(start_x: i32, start_y: i32, end_x: i32, end_y: i32, duration_secs: f64) {
     if duration_secs <= 0.0 {
@@ -124,8 +156,8 @@ pub fn drag_middle_sendinput(
     sendinput_move_abs(start_x, start_y);
     thread::sleep(Duration::from_millis(30));
 
-    // 2. 按下中键
-    sendinput_middle_down();
+    // 2. 按下中键（RAII 守卫确保任何退出路径都会松开）
+    let mut button = MiddleButtonGuard::press();
     thread::sleep(Duration::from_millis(30));
 
     // 3. 平滑插值移动到终点
@@ -133,7 +165,7 @@ pub fn drag_middle_sendinput(
 
     // 4. 松开中键
     thread::sleep(Duration::from_millis(30));
-    sendinput_middle_up();
+    button.release();
 }
 
 /// SendInput + 中键往返拖拽（用于滚轮后刷新画面）：end → start → end
@@ -148,8 +180,8 @@ pub fn drag_middle_sendinput_roundtrip(
     sendinput_move_abs(start_x, start_y);
     thread::sleep(Duration::from_millis(30));
 
-    // 2. 按下中键
-    sendinput_middle_down();
+    // 2. 按下中键（RAII 守卫确保任何退出路径都会松开）
+    let mut button = MiddleButtonGuard::press();
     thread::sleep(Duration::from_millis(30));
 
     // 3. 拖到终点
@@ -160,7 +192,7 @@ pub fn drag_middle_sendinput_roundtrip(
 
     // 5. 松开中键
     thread::sleep(Duration::from_millis(30));
-    sendinput_middle_up();
+    button.release();
 }
 
 /// 获取当前鼠标光标位置（屏幕坐标）

@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { api, deriveAllCounts } from '@/api'
 import { useSettingsStore } from '@/stores/settings.store'
+import { CAPTURE_REGION_DEFAULTS } from '@/constants'
 import type { RegionConfig, AllCountsResult } from '@/types'
 
 // 客户端逻辑视口尺寸（与后端 derive_all_counts 保持一致）
@@ -32,11 +33,28 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
   let skipAutoSave = false
   let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 
+  /** 当前设置中的截取范围比例（缺省回退默认值） */
+  function currentCaptureRegion(): [number, number] {
+    const s = settingsStore.settings
+    return [
+      s?.capture_region_x ?? CAPTURE_REGION_DEFAULTS.x,
+      s?.capture_region_y ?? CAPTURE_REGION_DEFAULTS.y,
+    ]
+  }
+
+  /** 调用后端推导 0-8 次数据（带入当前截取范围，后端同步重算网格/拖拽/重叠） */
+  async function requestDerive(w: number, h: number): Promise<AllCountsResult | null> {
+    const overlapMin = settingsStore.settings?.overlap_min ?? 0.0
+    const [rx, ry] = currentCaptureRegion()
+    return deriveAllCounts(CLIENT_W, CLIENT_H, w, h, overlapMin, rx, ry)
+  }
+
   /** 将当前推导结果落库（写入 0次 记录） */
   async function saveExisting(allCounts: AllCountsResult | null) {
     if (!selectedBaseRegion.value || !allCounts) return
     const original = selectedBaseRegion.value
     const derived0 = allCounts.counts[0]
+    const [captureX, captureY] = currentCaptureRegion()
     await withRefresh(async () => {
       await api.upsertRegion({
         ...original,
@@ -47,6 +65,8 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
         overlap_y: derived0.overlap_y,
         drag_x: derived0.drag_x,
         drag_y: derived0.drag_y,
+        capture_region_x: captureX,
+        capture_region_y: captureY,
         target_w: editTargetW.value,
         target_h: editTargetH.value,
         updated_at: new Date().toISOString(),
@@ -82,11 +102,8 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
   /** 同步重新推导 allCountsResult（不经过 watch，不触发自动保存） */
   async function rederive() {
     if (editTargetW.value > 0 && editTargetH.value > 0) {
-      const overlapMin = settingsStore.settings?.overlap_min ?? 0.0
       try {
-        allCountsResult.value = await deriveAllCounts(
-          CLIENT_W, CLIENT_H, editTargetW.value, editTargetH.value, overlapMin,
-        )
+        allCountsResult.value = await requestDerive(editTargetW.value, editTargetH.value)
       } catch {
         allCountsResult.value = null
       }
@@ -104,13 +121,34 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
       const wasSkip = skipAutoSave
       skipAutoSave = false
       try {
-        const overlapMin = settingsStore.settings?.overlap_min ?? 0.0
-        allCountsResult.value = await deriveAllCounts(CLIENT_W, CLIENT_H, w, h, overlapMin)
+        allCountsResult.value = await requestDerive(w, h)
         if (!wasSkip && selectedBaseName.value && selectedBaseRegion.value) {
           scheduleAutoSave(allCountsResult.value)
         }
       } catch (e) {
         console.error('[DataManageView] deriveAllCounts 失败:', e)
+        allCountsResult.value = null
+      }
+    },
+  )
+
+  // 监听截取范围变化：同步重算网格/拖拽/重叠三对数据，并刷新当前选中基建区域的落库值
+  watch(
+    () => [
+      settingsStore.settings?.capture_region_x,
+      settingsStore.settings?.capture_region_y,
+    ] as const,
+    async () => {
+      const w = editTargetW.value
+      const h = editTargetH.value
+      if (w <= 0 || h <= 0) return
+      try {
+        allCountsResult.value = await requestDerive(w, h)
+        if (selectedBaseName.value && selectedBaseRegion.value) {
+          scheduleAutoSave(allCountsResult.value)
+        }
+      } catch (e) {
+        console.error('[DataManageView] 截取范围变化后推导失败:', e)
         allCountsResult.value = null
       }
     },

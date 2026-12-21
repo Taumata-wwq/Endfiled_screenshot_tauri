@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { api } from '@/api'
 import type { AppSettings, AppSettingKey } from '@/types'
 import { useAutoClearError } from '@/composables/useAutoClearError'
+import { CAPTURE_REGION_DEFAULTS } from '@/constants'
 
 const DEFAULTS: AppSettings = {
   theme: 'dark',
@@ -18,7 +19,11 @@ const DEFAULTS: AppSettings = {
   drag_margin_bottom: 10,
   drag_margin_left: 10,
   capture_offset_y: 0.02,
+  capture_region_x: CAPTURE_REGION_DEFAULTS.x,
+  capture_region_y: CAPTURE_REGION_DEFAULTS.y,
   overlap_min: 0.0,
+  auto_check_update: true,
+  capture_help_shown: false,
   filename_pattern: '{region}_{timestamp}_{scrollMode}',
   last_region: '武陵-武陵城',
   last_scroll_mode: '0次',
@@ -46,7 +51,11 @@ function parseSettings(all: Record<string, string>): AppSettings {
     drag_margin_bottom: parseInt(get('drag_margin_bottom') || String(DEFAULTS.drag_margin_bottom), 10),
     drag_margin_left: parseInt(get('drag_margin_left') || String(DEFAULTS.drag_margin_left), 10),
     capture_offset_y: parseFloat(get('capture_offset_y') || String(DEFAULTS.capture_offset_y)),
+    capture_region_x: parseFloat(get('capture_region_x') || String(DEFAULTS.capture_region_x)),
+    capture_region_y: parseFloat(get('capture_region_y') || String(DEFAULTS.capture_region_y)),
     overlap_min: parseFloat(get('overlap_min') || String(DEFAULTS.overlap_min)),
+    auto_check_update: get('auto_check_update') !== 'false',
+    capture_help_shown: get('capture_help_shown') === 'true',
     filename_pattern: get('filename_pattern') || DEFAULTS.filename_pattern,
     last_region: get('last_region') || DEFAULTS.last_region,
     last_scroll_mode: get('last_scroll_mode') || DEFAULTS.last_scroll_mode,

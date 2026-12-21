@@ -97,6 +97,11 @@ pub fn move_camera(
     thread::sleep(rand_delay(stabilize_delay) + jitter_30ms());
 }
 
+/// 兜底释放鼠标中键（清理异常中断遗留的按下状态）
+pub fn release_middle_button() {
+    input_win::release_middle_button();
+}
+
 /// 执行滚轮滚动
 pub fn do_scroll<F>(
     scroll_count: i32,

@@ -5,11 +5,16 @@
       class="capture-left"
       :style="{ width: leftWidth + 'px', flexBasis: leftWidth + 'px' }"
     >
-      <ConfigPanel />
-      <div class="capture-hint">
-        <div class="hint-title">{{ t('capture.hint.title') }}</div>
-        <pre class="hint-text">{{ t('capture.hint.items') }}</pre>
+      <header class="capture-left-header">
+        <h2 class="capture-title">{{ t('nav.capture') }}</h2>
+      </header>
+      <div class="capture-config-scroll">
+        <ConfigPanel />
       </div>
+      <button type="button" class="capture-help-row" @click="showHelp">
+        <span>{{ t('capture.hint.title') }}</span>
+        <span class="help-icon" aria-hidden="true">?</span>
+      </button>
     </aside>
 
     <div
@@ -70,7 +75,7 @@
             <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
               <rect x="6" y="6" width="12" height="12" rx="1" />
             </svg>
-            <span>{{ captureStore.isRunning ? t('capture.stop') : t('capture.start') }}</span>
+            <span>{{ captureStore.isRunning ? t('capture.stopWithHotkey') : t('capture.startWithHotkey') }}</span>
           </button>
         </div>
       </header>
@@ -121,12 +126,24 @@
         </div>
       </div>
     </section>
+
+    <div v-if="helpOpen" class="modal-overlay" @click.self="closeHelp">
+      <div class="modal-dialog">
+        <h3 class="modal-title">{{ t('capture.hint.title') }}</h3>
+        <pre class="modal-help-text">{{ t('capture.hint.items') }}</pre>
+        <div class="modal-actions">
+          <button type="button" class="action-btn btn-primary modal-confirm-btn" @click="closeHelp">
+            {{ t('common.confirm') }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 // CaptureView：预览区集成 PreviewCropper（拖拽/缩放/四角调整），保存直接写入 screenshot_folder
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import ConfigPanel from '@/components/capture/ConfigPanel.vue'
 import PreviewCropper from '@/components/capture/PreviewCropper.vue'
 import { useCaptureStore } from '@/stores/capture.store'
@@ -146,6 +163,36 @@ const cropperRef = ref<InstanceType<typeof PreviewCropper> | null>(null)
 
 /** PreviewCropper 正在导出时禁用按钮 */
 const cropperBusy = computed<boolean>(() => cropperRef.value?.isExporting ?? false)
+
+// ---- 使用说明弹窗：首次启动自动弹出一次 ----
+const helpOpen = ref(false)
+let helpAutoShown = false
+
+watch(
+  () => settingsStore.settings?.capture_help_shown,
+  (shown) => {
+    if (shown === false && !helpAutoShown) {
+      helpAutoShown = true
+      helpOpen.value = true
+    }
+  },
+  { immediate: true },
+)
+
+function showHelp() {
+  helpOpen.value = true
+}
+
+async function closeHelp() {
+  helpOpen.value = false
+  if (settingsStore.settings && !settingsStore.settings.capture_help_shown) {
+    try {
+      await settingsStore.update('capture_help_shown', true)
+    } catch (e) {
+      console.error('[CaptureView] 保存使用说明状态失败:', e)
+    }
+  }
+}
 
 // store 中 previewImageUrl 已用 convertFileSrc 转为可访问 URL
 const previewUrl = computed(() => captureStore.previewImageUrl)
@@ -206,8 +253,8 @@ function onClearSelection() {
 const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   storageKey: 'capture_left_width',
   defaultWidth: 200,
-  minWidth: 150,
-  maxWidth: 400,
+  minWidth: 200,
+  maxWidth: 500,
   containerSelector: '.capture-view',
 })
 </script>
@@ -305,37 +352,69 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   flex-direction: column;
 }
 
+/* 左侧栏顶部标题栏：高度与历史/数据页顶部栏一致 */
+.capture-left-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.capture-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 /* 让 ConfigPanel 在剩余空间内可滚动 */
-.capture-left > :first-child {
+.capture-config-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-.capture-hint {
+/* 左下角使用说明入口：单行 + 问号圆圈图标 */
+.capture-help-row {
   flex-shrink: 0;
-  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   padding: 8px 12px;
   background: var(--bg-tertiary);
-  font-family: inherit;
-}
-
-.hint-title {
-  font-size: 11px;
+  border: none;
+  border-top: 1px solid var(--border);
   color: var(--text-secondary);
-  margin-bottom: 4px;
-  font-weight: 600;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
-.hint-text {
-  margin: 0;
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text-muted);
-  white-space: pre-wrap;
-  word-break: break-word;
-  user-select: text;
+.capture-help-row:hover {
+  color: var(--text-primary);
+  background: var(--btn-hover-bg);
+}
+
+.help-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 /* 可拖拽分割线 */
@@ -385,20 +464,33 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 12px;
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  flex-wrap: wrap;
 }
 
 .toolbar-left,
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
 }
+
+.capture-toolbar .action-btn {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+  gap: 5px;
+}
+
+.capture-toolbar .action-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
 
 /* 通用按钮 */
 .action-btn {
@@ -489,5 +581,55 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   font-size: 14px;
   color: var(--text-secondary);
   margin: 0;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal-dialog {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 20px;
+  min-width: 360px;
+  max-width: 460px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.modal-title {
+  margin: 0 0 12px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.modal-help-text {
+  margin: 0 0 16px 0;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.modal-confirm-btn {
+  height: 26px;
+  padding: 0 12px;
+  font-size: 12px;
 }
 </style>

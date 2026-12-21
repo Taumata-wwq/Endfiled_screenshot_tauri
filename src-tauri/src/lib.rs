@@ -27,6 +27,9 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
+            // 启动时清理上次异常退出可能遗留的鼠标中键按下状态
+            services::input::release_middle_button();
+
             let db = DbState::init(&handle)?;
             app.manage(db);
 
@@ -72,13 +75,33 @@ pub fn run() {
             // settings
             commands::settings::set_setting,
             commands::settings::get_all_settings,
-            commands::settings::set_many_settings,
             commands::settings::reset_data,
+            // update
+            commands::update::check_update,
+            commands::update::download_update,
             // history
             commands::history::list_sessions,
             commands::history::delete_session,
             commands::history::delete_screenshot,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                // 退出前先停止采集并等待当前拖拽收尾，再兜底释放中键，
+                // 防止采集过程中退出导致游戏窗口持续持有鼠标捕获
+                let mut was_running = false;
+                if let Some(auto_capture) = app_handle.try_state::<Arc<AutoCapture>>() {
+                    was_running = auto_capture.is_running();
+                    auto_capture.stop();
+                }
+                if was_running {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                services::input::release_middle_button();
+            }
+        });
 }

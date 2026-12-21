@@ -1,5 +1,8 @@
 <template>
   <div class="settings-view">
+    <header class="settings-header">
+      <h2 class="settings-title">{{ t('nav.settings') }}</h2>
+    </header>
     <div v-if="settingsStore.loading" class="loading">{{ t('common.loading') }}</div>
     <div v-else class="settings-scroll">
       <section class="setting-group">
@@ -133,6 +136,55 @@
             </template>
           </div>
         </div>
+        <div class="setting-item" :title="t('about.autoCheckUpdateHint')">
+          <span class="si-label">{{ t('about.autoCheckUpdate') }}</span>
+          <div class="si-right">
+            <label class="switch">
+              <input
+                type="checkbox"
+                :checked="settingsStore.settings?.auto_check_update ?? true"
+                @change="onAutoCheckUpdateChange(($event.target as HTMLInputElement).checked)"
+              />
+              <span class="switch-slider" />
+            </label>
+          </div>
+        </div>
+        <div class="setting-item setting-item-col">
+          <div class="si-row">
+            <span class="si-label">{{ t('about.checkUpdate') }}</span>
+            <div class="si-right">
+              <button
+                type="button"
+                class="btn btn-xs"
+                :disabled="updateStore.checking || updateStore.downloading"
+                @click="onCheckUpdate"
+              >
+                {{ updateStore.checking && !updateStore.downloading ? t('about.checkingUpdate') : t('about.checkUpdate') }}
+              </button>
+            </div>
+          </div>
+          <div class="update-status-row">
+            <span class="si-hint update-status" :class="{ 'update-status-error': !!updateStore.error }">
+              {{ updateStatusText }}
+            </span>
+            <button
+              v-if="updateStore.downloadedPath"
+              type="button"
+              class="link-btn"
+              @click="onRevealUpdate"
+            >
+              {{ t('about.openUpdateFolder') }}
+            </button>
+            <button
+              v-if="updateStore.result?.has_update"
+              type="button"
+              class="link-btn"
+              @click="openExternal(updateStore.result.release_url)"
+            >
+              {{ t('about.openReleasePage') }}
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="setting-group">
@@ -211,10 +263,12 @@ import { useSettingsStore } from '@/stores/settings.store'
 import { useConfigStore } from '@/stores/config.store'
 import { useCaptureStore } from '@/stores/capture.store'
 import { useHistoryStore } from '@/stores/history.store'
+import { useUpdateStore } from '@/stores/update.store'
 import { useI18n } from '@/composables/useI18n'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { api } from '@/api'
 import { APP_VERSION } from '@/constants'
+import { revealItemInDir } from '@/utils/opener'
 import LogPanel from '@/components/capture/LogPanel.vue'
 import type { AppSettingKey, AppSettings } from '@/types'
 
@@ -222,6 +276,7 @@ const settingsStore = useSettingsStore()
 const configStore = useConfigStore()
 const captureStore = useCaptureStore()
 const historyStore = useHistoryStore()
+const updateStore = useUpdateStore()
 const { t } = useI18n()
 
 /** 当前正在浏览的文件夹 key */
@@ -406,6 +461,47 @@ async function onFocusAfterCaptureChange(checked: boolean) {
   }
 }
 
+const updateStatusText = computed(() => {
+  if (updateStore.downloading) {
+    const version = updateStore.result ? `v${updateStore.result.latest_version}` : ''
+    return t('about.updateDownloading', { version })
+  }
+  if (updateStore.checking) return t('about.checkingUpdate')
+  if (updateStore.error) return t('about.updateFailed', { error: updateStore.error })
+  const r = updateStore.result
+  if (!r) return t('about.updateIdle')
+  if (!r.has_update) return t('about.updateLatest', { version: r.current_version })
+  if (updateStore.downloadedPath) {
+    return t('about.updateDownloaded', {
+      version: r.latest_version,
+      name: updateStore.downloadedName,
+      source: updateStore.downloadSource,
+    })
+  }
+  return t('about.updateAvailable', { version: r.latest_version })
+})
+
+async function onCheckUpdate() {
+  await updateStore.checkAndDownload()
+}
+
+async function onRevealUpdate() {
+  if (!updateStore.downloadedPath) return
+  try {
+    await revealItemInDir(updateStore.downloadedPath)
+  } catch (e) {
+    console.error('[SettingsView] 打开更新位置失败:', e)
+  }
+}
+
+async function onAutoCheckUpdateChange(checked: boolean) {
+  try {
+    await settingsStore.update('auto_check_update', checked)
+  } catch (e) {
+    console.error('[SettingsView] 切换自动检查更新失败:', e)
+  }
+}
+
 onMounted(async () => {
   try {
     dataDir.value = await appDataDir()
@@ -435,6 +531,24 @@ onMounted(async () => {
   background: var(--bg-primary);
   color: var(--text-primary);
   overflow: hidden;
+}
+
+.settings-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .loading {
@@ -532,6 +646,18 @@ onMounted(async () => {
 
 .si-select:focus { border-color: var(--accent); }
 
+.si-input.si-num-input {
+  width: 62px;
+  flex: 0 0 62px;
+  padding: 0 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.si-input.si-num-input::-webkit-outer-spin-button,
+.si-input.si-num-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.si-unit { min-width: 0; width: 12px; text-align: left; }
+
 .si-input {
   width: 100%;
   height: 26px;
@@ -561,6 +687,36 @@ onMounted(async () => {
 .about-val { color: var(--text-primary); }
 .about-link { color: var(--accent); text-decoration: none; }
 .about-link:hover { text-decoration: underline; }
+
+.update-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.update-status {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.update-status-error { color: #e57373; }
+
+.link-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.link-btn:hover { text-decoration: underline; }
 
 .log-panel-wrap {
   flex: 1;

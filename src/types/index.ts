@@ -61,6 +61,23 @@ export interface FileInfo {
   height: number
 }
 
+/** 检查更新结果 */
+export interface UpdateCheckResult {
+  current_version: string
+  latest_version: string
+  has_update: boolean
+  release_url: string
+  release_notes: string
+  asset_name: string | null
+  download_url: string | null
+}
+
+/** 更新安装包下载结果 */
+export interface UpdateDownloadResult {
+  path: string
+  source: string
+}
+
 export interface CaptureSession {
   id?: number
   started_at: string
@@ -94,7 +111,11 @@ export interface AppSettings {
   drag_margin_bottom: number
   drag_margin_left: number
   capture_offset_y: number
+  capture_region_x: number
+  capture_region_y: number
   overlap_min: number
+  auto_check_update: boolean
+  capture_help_shown: boolean
   filename_pattern: string
   last_region: string
   last_scroll_mode: string

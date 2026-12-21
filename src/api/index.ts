@@ -13,6 +13,8 @@ import type {
   CropBox,
   AllCountsResult,
   FileInfo,
+  UpdateCheckResult,
+  UpdateDownloadResult,
 } from '@/types'
 
 export async function listRegions(): Promise<RegionConfig[]> {
@@ -41,6 +43,8 @@ export async function deriveAllCounts(
   targetW: number,
   targetH: number,
   overlapMin?: number,
+  captureRegionX?: number,
+  captureRegionY?: number,
 ): Promise<AllCountsResult | null> {
   return invoke<AllCountsResult | null>('derive_all_counts', {
     clientW,
@@ -48,6 +52,8 @@ export async function deriveAllCounts(
     targetW,
     targetH,
     overlapMin: overlapMin ?? 0.0,
+    captureRegionX,
+    captureRegionY,
   })
 }
 
@@ -199,6 +205,19 @@ export async function onCaptureLive(cb: (payload: CaptureLiveEvent) => void): Pr
   return listen<CaptureLiveEvent>('capture:live', (event) => cb(event.payload))
 }
 
+/** 检查 GitHub 最新版本 */
+export async function checkUpdate(): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>('check_update')
+}
+
+/** 下载新版本安装包（后端依次尝试 GitHub 与镜像源） */
+export async function downloadUpdate(
+  url: string,
+  fileName: string,
+): Promise<UpdateDownloadResult> {
+  return invoke<UpdateDownloadResult>('download_update', { url, fileName })
+}
+
 export const api = {
   listRegions,
   upsertRegion,
@@ -221,4 +240,6 @@ export const api = {
   getPreviewPath,
   setPreviewPath,
   exportImage,
+  checkUpdate,
+  downloadUpdate,
 }

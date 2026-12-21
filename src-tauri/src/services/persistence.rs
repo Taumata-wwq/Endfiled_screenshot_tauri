@@ -4,7 +4,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, AppResult};
 use crate::models::region::RegionConfig;
-use crate::models::scroll_mode::{ScrollMode, SCROLL_MODES};
+use crate::models::scroll_mode::{
+    clamp_capture_region, ScrollMode, CAPTURE_REGION_X, CAPTURE_REGION_Y, SCROLL_MODES,
+};
 use crate::models::session::CaptureSession;
 use crate::models::setting::default_settings;
 use crate::models::window_state::WindowState;
@@ -92,7 +94,8 @@ impl DbState {
         )?;
     }
     conn.execute(
-        "DELETE FROM app_setting WHERE key IN ('overlap_max', 'last_aspect_ratio')",
+        "DELETE FROM app_setting WHERE key IN ('overlap_max', 'last_aspect_ratio', \
+         'calibration_target_delta_x', 'calibration_target_delta_y')",
         [],
     )?;
         Ok(())
@@ -251,13 +254,22 @@ impl DbState {
     }
 
     pub fn list_regions(&self) -> AppResult<Vec<RegionConfig>> {
+        // 基建区域对外统一返回当前设置的截取范围，避免旧库中 0次 记录的旧比例造成显示/推算漂移
+        let (capture_x, capture_y) = self.capture_region_settings();
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {} FROM region_config ORDER BY category, name, scroll_mode",
             REGION_SELECT_FIELDS))?;
         let rows = stmt.query_map([], row_to_region_config)?;
         let mut list = Vec::new();
-        for row in rows { list.push(row?); }
+        for row in rows {
+            let mut region = row?;
+            if Self::uses_adjustable_capture_region(&region.category) {
+                region.capture_region_x = capture_x;
+                region.capture_region_y = capture_y;
+            }
+            list.push(region);
+        }
         Ok(list)
     }
 
@@ -272,6 +284,27 @@ impl DbState {
         Ok(result)
     }
 
+    /// 读取用户设置的截取范围比例（非法/缺失回退默认值，并限制在 20%~75%）
+    pub fn capture_region_settings(&self) -> (f64, f64) {
+        let read = |key: &str, fallback: f64| -> f64 {
+            self.get_setting(key)
+                .ok()
+                .flatten()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|v| clamp_capture_region(v, fallback))
+                .unwrap_or(fallback)
+        };
+        (
+            read("capture_region_x", CAPTURE_REGION_X),
+            read("capture_region_y", CAPTURE_REGION_Y),
+        )
+    }
+
+    /// 基建类区域使用全局可调截取范围；大地图/自定义保持各自固定配置
+    fn uses_adjustable_capture_region(category: &str) -> bool {
+        category != "大地图" && category != "自定义"
+    }
+
     /// 从 0次记录实时推导指定次数的完整 RegionConfig。
     /// 大地图/自定义/0次：直接返回数据库值；1-8次：用 0次 target + k + rate 推导。
     pub fn derive_region_from_target(
@@ -284,17 +317,18 @@ impl DbState {
             Some(r) => r,
             None => return Ok(None),
         };
-        if region0.category == "大地图" || region0.category == "自定义" {
+        if !Self::uses_adjustable_capture_region(&region0.category) {
             if let Some(r) = self.get_region(region_name, aspect_ratio, scroll_mode)? {
                 return Ok(Some(r));
             }
             return Ok(Some(region0));
         }
+        let (capture_x, capture_y) = self.capture_region_settings();
         let (target_w_0, target_h_0) = if region0.target_w > 0 && region0.target_h > 0 {
             (region0.target_w, region0.target_h)
         } else {
-            let img_w = (1920_f64 * region0.capture_region_x).round() as i32;
-            let img_h = (1080_f64 * region0.capture_region_y).round() as i32;
+            let img_w = (1920_f64 * capture_x).round() as i32;
+            let img_h = (1080_f64 * capture_y).round() as i32;
             let ovlp_px_x = (img_w as f64 * region0.overlap_x) as i32;
             let ovlp_px_y = (img_h as f64 * region0.overlap_y) as i32;
             let step_x = img_w - ovlp_px_x;
@@ -312,8 +346,9 @@ impl DbState {
                 format!("无效的 scroll_mode: {}", scroll_mode),
                 "INVALID_SCROLL_MODE",
             ))?;
-        let all_counts = crate::models::scroll_mode::derive_all_counts_from_base(
+        let all_counts = crate::models::scroll_mode::derive_all_counts_from_target(
             1920, 1080, target_w_0, target_h_0, overlap_min,
+            capture_x, capture_y,
         );
         let derived = match all_counts {
             Some(r) => match r.counts.get(count as usize) {
@@ -330,7 +365,7 @@ impl DbState {
             grid_rows: derived.actual_rows, grid_cols: derived.actual_cols,
             overlap_x: derived.overlap_x, overlap_y: derived.overlap_y,
             drag_x: derived.drag_x, drag_y: derived.drag_y,
-            capture_region_x: region0.capture_region_x, capture_region_y: region0.capture_region_y,
+            capture_region_x: capture_x, capture_region_y: capture_y,
             target_w: target_w_0, target_h: target_h_0, sub_map: region0.sub_map.clone(),
             created_at: region0.created_at.clone(), updated_at: region0.updated_at.clone(),
         }))
@@ -338,6 +373,13 @@ impl DbState {
 
     pub fn upsert_region(&self, config: &RegionConfig) -> AppResult<()> {
         let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        // 基建区域统一写入当前设置的截取范围，保证落库的 0次 数据与推导一致
+        let (stored_capture_x, stored_capture_y) =
+            if Self::uses_adjustable_capture_region(&config.category) {
+                self.capture_region_settings()
+            } else {
+                (config.capture_region_x, config.capture_region_y)
+            };
         let conn = self.lock_conn()?;
         conn.execute(
             &format!(
@@ -362,7 +404,7 @@ impl DbState {
             params![config.name, config.category, config.aspect_ratio, config.scroll_mode,
                 config.grid_rows, config.grid_cols, config.overlap_x, config.overlap_y,
                 config.drag_x, config.drag_y,
-                config.capture_region_x, config.capture_region_y,
+                stored_capture_x, stored_capture_y,
                 config.target_w, config.target_h,
                 config.sub_map, now, now],
         )?;

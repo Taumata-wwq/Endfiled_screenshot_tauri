@@ -17,15 +17,6 @@ pub fn get_all_settings(db: State<'_, DbState>) -> AppResult<HashMap<String, Str
     db.get_all_settings()
 }
 
-/// 批量设置多个值
-#[tauri::command]
-pub fn set_many_settings(db: State<'_, DbState>, entries: HashMap<String, String>) -> AppResult<()> {
-    for (k, v) in entries {
-        db.set_setting(&k, &v)?;
-    }
-    Ok(())
-}
-
 /// 重置所有数据
 /// - 清空 region_config、app_setting、window_state，重新写入默认值
 /// - 若 include_history=true，同时清空 capture_session 表及其关联的磁盘文件
