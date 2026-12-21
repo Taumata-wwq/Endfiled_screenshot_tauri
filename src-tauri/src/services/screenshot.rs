@@ -127,32 +127,25 @@ unsafe fn cleanup(old_obj: HGDIOBJ, mem_dc: HDC, bitmap: HBITMAP, screen_dc: HDC
     let _ = ReleaseDC(None, screen_dc);
 }
 
-/// 截取游戏窗口客户区中心区域，根据 capture_region_x/y 比例和 offset_y 计算截图矩形
+/// 截取游戏画面区域内最大内接 16:9 有效视口的中心区域，按 capture_region_x/y 与 offset_y 计算截图矩形
 pub fn capture_center_region(
-    hwnd: isize,
+    client_rect: &game_window::ClientRect,
     region_x_ratio: f64,
     region_y_ratio: f64,
     offset_y_ratio: f64,
 ) -> AppResult<image::RgbaImage> {
-    // 1. 获取客户区屏幕坐标
-    let client_rect = game_window::get_client_rect(hwnd)?;
-
-    let client_left = client_rect.left;
-    let client_top = client_rect.top;
-    let client_w = client_rect.width;
-    let client_h = client_rect.height;
-
-    if client_w <= 0 || client_h <= 0 {
+    if client_rect.width <= 0 || client_rect.height <= 0 {
         return Err(AppError::new(
-            format!("客户区尺寸无效: {}x{}", client_w, client_h),
+            format!("游戏画面尺寸无效: {}x{}", client_rect.width, client_rect.height),
             "INVALID_CLIENT_RECT",
         ));
     }
+    let viewport = game_window::virtual_viewport(client_rect);
 
-    // 2. 计算截图区域尺寸
-    let region_w = (client_w as f64 * region_x_ratio).round() as i32;
-    let region_h = (client_h as f64 * region_y_ratio).round() as i32;
-    let offset_y = (client_h as f64 * offset_y_ratio).round() as i32;
+    // 2. 在有效视口内计算截图区域尺寸
+    let region_w = (viewport.width as f64 * region_x_ratio).round() as i32;
+    let region_h = (viewport.height as f64 * region_y_ratio).round() as i32;
+    let offset_y = (viewport.height as f64 * offset_y_ratio).round() as i32;
 
     if region_w <= 0 || region_h <= 0 {
         return Err(AppError::new(
@@ -165,8 +158,8 @@ pub fn capture_center_region(
     }
 
     // 3. 计算截图区域左上角（屏幕坐标）
-    let x = client_left + (client_w - region_w) / 2;
-    let y = client_top + (client_h - region_h) / 2 + offset_y;
+    let x = viewport.left + (viewport.width - region_w) / 2;
+    let y = viewport.top + (viewport.height - region_h) / 2 + offset_y;
 
     // 4. 调用底层截图函数
     capture_screen_rect((x, y, region_w, region_h))

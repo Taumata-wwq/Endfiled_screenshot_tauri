@@ -56,6 +56,7 @@ import { useConfigStore } from '@/stores/config.store'
 import { useCaptureStore } from '@/stores/capture.store'
 import { useUpdateStore } from '@/stores/update.store'
 import { useUiStore, type ViewKey } from '@/stores/ui.store'
+import { useGameWindowStore } from '@/stores/gameWindow.store'
 import { useI18n } from '@/composables/useI18n'
 import { formatDateTime } from '@/utils/datetime'
 import { NAV_ICONS } from '@/constants/navIcons'
@@ -66,6 +67,7 @@ const configStore = useConfigStore()
 const captureStore = useCaptureStore()
 const updateStore = useUpdateStore()
 const uiStore = useUiStore()
+const gameWindowStore = useGameWindowStore()
 const { t } = useI18n()
 
 /** 主题：单一数据源从 settingsStore 派生，TitleBar/App.vue 共享同一状态 */
@@ -110,6 +112,8 @@ function pushLog(level: CaptureLog['level'], message: string) {
 
 onMounted(async () => {
   pushLog('info', '[ZMD] 终末地截图工具启动中...')
+  // 标题栏连接状态与截图页尺寸提示共用同一轮询
+  gameWindowStore.start()
 
   // 加载设置（theme / output_format / last_region / last_scroll_mode 等）
   try {
@@ -221,6 +225,7 @@ onUnmounted(() => {
   })
   // 释放 captureStore 的事件监听（capture:* 系列）
   captureStore.dispose()
+  gameWindowStore.stop()
 })
 </script>
 

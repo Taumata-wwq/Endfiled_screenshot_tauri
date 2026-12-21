@@ -54,6 +54,9 @@ function parseSettings(all: Record<string, string>): AppSettings {
     capture_region_x: parseFloat(get('capture_region_x') || String(DEFAULTS.capture_region_x)),
     capture_region_y: parseFloat(get('capture_region_y') || String(DEFAULTS.capture_region_y)),
     overlap_min: parseFloat(get('overlap_min') || String(DEFAULTS.overlap_min)),
+
+
+
     auto_check_update: get('auto_check_update') !== 'false',
     capture_help_shown: get('capture_help_shown') === 'true',
     filename_pattern: get('filename_pattern') || DEFAULTS.filename_pattern,

@@ -15,9 +15,9 @@ use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use crate::error::{AppError, AppResult};
 use crate::models::region::RegionConfig;
-use crate::models::scroll_mode::ScrollMode;
+use crate::models::scroll_mode::{self, ScrollMode};
 use crate::models::setting::SettingsMap;
-use crate::services::game_window::WindowInfo;
+use crate::services::game_window::{VirtualViewport, WindowInfo};
 use crate::services::stitcher::StitchBuffer;
 use crate::services::{emit_log, game_window, input, screenshot, shared};
 
@@ -179,25 +179,14 @@ impl AutoCapture {
         let region_c = region.clone();
         let scroll_mode_c = scroll_mode.clone();
         let settings_c = settings.clone();
-
-        // 合并线程：独立消费瓷砖通道，拼接完全与截图并行（允许落后于截图进度）
+        let done_tx = self.stitch_done_tx.clone();
         let (tile_tx, tile_rx) = mpsc::channel::<(u32, u32, image::RgbaImage)>();
-        let merger = MergerInput {
-            app: app_handle.clone(),
-            done_tx: self.stitch_done_tx.clone(),
-            region: region_c.clone(),
-            rx: tile_rx,
-        };
-        std::thread::Builder::new()
-            .name("stitch-merger".into())
-            .spawn(move || merger_loop(merger))
-            .map_err(|e| AppError::new(format!("拼接线程启动失败: {}", e), "THREAD_SPAWN_ERROR"))?;
-        shared::flow_log(&self.app_handle, "合并线程已启动");
 
         let join_result = tokio::task::spawn_blocking(
             move || -> AppResult<()> {
                 let result = capture_grid_blocking(
-                    &app_handle, &is_running, &region_c, &scroll_mode_c, &settings_c, &tile_tx,
+                    &app_handle, &is_running, &region_c, &scroll_mode_c, &settings_c,
+                    &tile_tx, tile_rx, done_tx,
                 );
                 // 无论成败都丢弃发送端，让合并线程排空通道并收尾
                 drop(tile_tx);
@@ -355,15 +344,19 @@ struct CaptureSettings {
     capture_region_x: f64,
     capture_region_y: f64,
     capture_offset_y: f64,
+    overlap_min: f64,
 }
 
 /// 准备截图阶段的中间结果
 struct PrepareResult {
     window_info: WindowInfo,
     settings: CaptureSettings,
+    region: RegionConfig,
+    /// 云游戏临时 16:9 窗口调整的恢复守卫（截图流程结束时自动恢复原始窗口）
+    _cloud_guard: Option<game_window::CloudWindowGuard>,
 }
 
-/// 同步执行完整截图流程：准备 → 检查运行状态 → 蛇形遍历（瓷砖经通道交给合并线程）
+/// 同步执行完整截图流程：准备 → 启动合并线程 → 蛇形遍历（瓷砖经通道交给合并线程）
 fn capture_grid_blocking(
     app_handle: &AppHandle,
     is_running: &Arc<AtomicBool>,
@@ -371,6 +364,8 @@ fn capture_grid_blocking(
     scroll_mode: &ScrollMode,
     settings: &SettingsMap,
     tile_tx: &mpsc::Sender<(u32, u32, image::RgbaImage)>,
+    tile_rx: mpsc::Receiver<(u32, u32, image::RgbaImage)>,
+    done_tx: watch::Sender<Option<(image::RgbaImage, u32)>>,
 ) -> AppResult<()> {
     let prep = match validate_and_prepare_capture(app_handle, is_running, region, scroll_mode, settings)? {
         Some(p) => p,
@@ -379,10 +374,33 @@ fn capture_grid_blocking(
             return Ok(());
         }
     };
-    run_serpentine_loop(app_handle, is_running, region, prep, tile_tx)
+    let adapted_total = (prep.region.grid_rows.max(0) as u32) * (prep.region.grid_cols.max(0) as u32);
+    let original_total = (region.grid_rows.max(0) as u32) * (region.grid_cols.max(0) as u32);
+    if adapted_total != original_total {
+        shared::emit_status(app_handle, true, 0, adapted_total, &prep.region.name);
+        shared::flow_log(app_handle, format!(
+            "非 16:9 画面比例补偿：网格 {}x{} → {}x{}",
+            region.grid_rows, region.grid_cols, prep.region.grid_rows, prep.region.grid_cols
+        ));
+    }
+
+    // 合并线程使用补偿后的区域参数，保证拼接网格与重叠率一致
+    let merger = MergerInput {
+        app: app_handle.clone(),
+        done_tx,
+        region: prep.region.clone(),
+        rx: tile_rx,
+    };
+    std::thread::Builder::new()
+        .name("stitch-merger".into())
+        .spawn(move || merger_loop(merger))
+        .map_err(|e| AppError::new(format!("拼接线程启动失败: {}", e), "THREAD_SPAWN_ERROR"))?;
+    shared::flow_log(app_handle, "合并线程已启动");
+
+    run_serpentine_loop(app_handle, is_running, prep, tile_tx)
 }
 
-/// 准备截图：查找窗口、激活、读取设置、执行滚轮。返回 `None` 表示已被用户停止。
+/// 准备截图：查找窗口、激活、读取设置、按 16:9 有效视口适配区域、执行滚轮。返回 `None` 表示已被用户停止。
 fn validate_and_prepare_capture(
     app_handle: &AppHandle,
     is_running: &Arc<AtomicBool>,
@@ -390,19 +408,177 @@ fn validate_and_prepare_capture(
     scroll_mode: &ScrollMode,
     settings: &SettingsMap,
 ) -> AppResult<Option<PrepareResult>> {
-    let window_info = match find_and_activate_window(app_handle, is_running)? {
+    let mut window_info = match find_and_activate_window(app_handle, is_running)? {
         Some(w) => w,
         None => return Ok(None),
     };
-    let capture_settings = read_capture_settings(settings, region);
+    let mut capture_settings = read_capture_settings(settings, region);
+    let mut cloud_guard = None;
+    if window_info.is_cloud {
+        // 云游戏额外存在串流延迟，增加拖拽后稳定与截图前等待，避免截到上一帧
+        capture_settings.stabilize_delay += 0.15;
+        capture_settings.screenshot_delay += 0.12;
+        emit_log(app_handle, "info", "云游戏模式：已增加输入/截图稳定延迟");
+        match game_window::prepare_cloud_16_9_window(&mut window_info)? {
+            Some(guard) => {
+                emit_log(app_handle, "info", format!(
+                    "云游戏画面已临时调整为 16:9：{}×{}，截图结束后将恢复浏览器原始窗口大小",
+                    window_info.client_rect.width, window_info.client_rect.height
+                ));
+                // 等待页面/串流重新布局稳定
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                cloud_guard = Some(guard);
+            }
+            None => {
+                emit_log(app_handle, "info", "云游戏画面当前尺寸已满足要求，无需临时调整窗口");
+            }
+        }
+    }
+    let client_rect = window_info.client_rect;
+    if client_rect.width <= 0 || client_rect.height <= 0 {
+        return Err(AppError::new(
+            format!("游戏画面尺寸无效: {}x{}", client_rect.width, client_rect.height),
+            "INVALID_CLIENT_RECT",
+        ));
+    }
+    if client_rect.width < 1280 || client_rect.height < 720 {
+        let msg = format!(
+            "游戏画面尺寸 {}×{} 小于最小支持尺寸 1280×720，请放大游戏窗口或切换全屏后重试",
+            client_rect.width, client_rect.height
+        );
+        emit_log(app_handle, "error", msg.clone());
+        return Err(AppError::new(msg, "WINDOW_TOO_SMALL"));
+    }
+    let viewport = game_window::virtual_viewport(&client_rect);
+    let effective_region = adapt_region_for_viewport_params(
+        region,
+        capture_settings.overlap_min,
+        &viewport,
+    );
+    emit_log(app_handle, "info", format!(
+        "画面适配：{} {}×{} → 16:9 有效视口 {}×{}，比例系数=({:.3}, {:.3})，网格={}×{}，拖拽=({}, {})，重叠=({:.1}%, {:.1}%)",
+        if window_info.is_cloud { "云游戏画面" } else { "客户区" },
+        client_rect.width, client_rect.height, viewport.width, viewport.height,
+        viewport.scale_x, viewport.scale_y,
+        effective_region.grid_rows, effective_region.grid_cols,
+        effective_region.drag_x, effective_region.drag_y,
+        effective_region.overlap_x * 100.0, effective_region.overlap_y * 100.0
+    ));
     match do_scroll_blocking(
-        app_handle, is_running, scroll_mode.scroll_count, window_info.hwnd,
+        app_handle, is_running, scroll_mode.scroll_count, &viewport,
         capture_settings.drag_margin_bottom, capture_settings.drag_margin_left,
     )? {
         Some(()) => {}
         None => return Ok(None),
     }
-    Ok(Some(PrepareResult { window_info, settings: capture_settings }))
+    Ok(Some(PrepareResult {
+        window_info,
+        settings: capture_settings,
+        region: effective_region,
+        _cloud_guard: cloud_guard,
+    }))
+}
+
+/// 按有效视口比例缩放系数补偿区域参数。
+/// - 有 target 的基建区域：用缩放后的等效客户区重新推导网格、重叠与拖拽距离；
+/// - 无 target 的大地图/自定义区域：保持手工网格与重叠率，仅按比例缩放拖拽距离。
+pub(crate) fn adapt_region_for_viewport_params(
+    region: &RegionConfig,
+    overlap_min: f64,
+    viewport: &VirtualViewport,
+) -> RegionConfig {
+    let scale_x = viewport.scale_x;
+    let scale_y = viewport.scale_y;
+    let mut adapted = region.clone();
+    if (scale_x - 1.0).abs() < 0.0005 && (scale_y - 1.0).abs() < 0.0005 {
+        return adapted;
+    }
+    let derived = if region.target_w > 0 && region.target_h > 0 {
+        let client_w = (1920.0 * scale_x).round().max(1.0) as i32;
+        let client_h = (1080.0 * scale_y).round().max(1.0) as i32;
+        scroll_mode::parse_scroll_count(&region.scroll_mode).and_then(|count| {
+            scroll_mode::derive_all_counts_from_target(
+                client_w, client_h, region.target_w, region.target_h,
+                overlap_min, region.capture_region_x, region.capture_region_y,
+            )
+            .and_then(|all| all.counts.get(count as usize).cloned())
+        })
+    } else {
+        None
+    };
+    if let Some(mut d) = derived {
+        correct_combined_vertical_stitch(
+            &mut d,
+            overlap_min,
+            viewport,
+            region.capture_region_y,
+        );
+        adapted.grid_rows = d.actual_rows;
+        adapted.grid_cols = d.actual_cols;
+        adapted.overlap_x = d.overlap_x;
+        adapted.overlap_y = d.overlap_y;
+        adapted.drag_x = d.drag_x;
+        adapted.drag_y = d.drag_y;
+        return adapted;
+    }
+    adapted.drag_x = ((region.drag_x as f64) * scale_x).round().max(1.0) as i32;
+    adapted.drag_y = ((region.drag_y as f64) * scale_y).round().max(1.0) as i32;
+    adapted
+}
+
+/// 修正纵向拼接：保持纵向总移动跨度不变，按实际 16:9 视口下的子图高度重新分配行数与拖拽距离，
+/// 避免子图高度与步长不匹配造成接缝错位。
+pub(crate) fn correct_combined_vertical_stitch(
+    derived: &mut scroll_mode::DerivedFromBase,
+    overlap_min: f64,
+    viewport: &VirtualViewport,
+    capture_region_y: f64,
+) {
+    if derived.actual_rows <= 1 {
+        return;
+    }
+    let old_step = ((derived.img_h as f64) * (1.0 - derived.overlap_y)).round() as i32;
+    if old_step <= 0 {
+        return;
+    }
+    let old_span = (derived.actual_rows - 1) as f64 * old_step as f64;
+    let capture_y = scroll_mode::clamp_capture_region(
+        capture_region_y,
+        scroll_mode::CAPTURE_REGION_Y,
+    );
+    // 有效视口裁剪出的实际子图，在 1920×1080 参考口径下的垂直覆盖高度
+    let tile_h_ref = 1080.0 * viewport.scale_by_height * capture_y;
+    let overlap_floor = overlap_min.clamp(0.0, 0.95);
+    let max_step_f = tile_h_ref * (1.0 - overlap_floor);
+    if old_span <= 0.0 || tile_h_ref <= 0.0 || max_step_f <= 0.0 {
+        return;
+    }
+    let max_step = max_step_f.floor().max(1.0) as i32;
+    let mut rows = ((old_span / max_step_f).ceil() as i32 + 1).max(2);
+    let mut step = (old_span / (rows - 1) as f64).round().max(1.0) as i32;
+    while step > max_step {
+        rows += 1;
+        step = (old_span / (rows - 1) as f64).round().max(1.0) as i32;
+    }
+    let new_drag = ((derived.drag_y as f64) * (step as f64 / old_step as f64))
+        .round()
+        .max(1.0) as i32;
+    derived.actual_rows = rows;
+    derived.drag_y = new_drag;
+    derived.overlap_y = (1.0 - step as f64 / tile_h_ref).clamp(0.0, 0.999);
+}
+
+/// 对整组 0-8 次推导结果应用与运行时一致的比例修正。
+pub(crate) fn adapt_counts_for_viewport(
+    mut all: scroll_mode::AllCountsResult,
+    overlap_min: f64,
+    viewport: &VirtualViewport,
+    capture_region_y: f64,
+) -> scroll_mode::AllCountsResult {
+    for d in &mut all.counts {
+        correct_combined_vertical_stitch(d, overlap_min, viewport, capture_region_y);
+    }
+    all
 }
 
 /// 查找并激活窗口。返回 `None` 表示已被用户停止。
@@ -414,7 +590,11 @@ fn find_and_activate_window(
     let window_info = game_window::find_endfield_window()
         .map_err(|e| map_err_with_log(app_handle, e, "WINDOW_FIND_FAILED", "查找窗口失败"))?
         .ok_or_else(|| AppError::new("未找到终末地窗口，请先打开游戏", "WINDOW_NOT_FOUND"))?;
-    emit_log(app_handle, "info", format!("找到窗口：{}", window_info.title));
+    emit_log(app_handle, "info", format!(
+        "找到窗口：{}{}",
+        window_info.title,
+        if window_info.is_cloud { "（浏览器云游戏）" } else { "" }
+    ));
     game_window::activate_window()
         .map_err(|e| map_err_with_log(app_handle, e, "WINDOW_ACTIVATE_FAILED", "激活窗口失败"))?;
     if !is_running.load(Ordering::SeqCst) {
@@ -442,6 +622,7 @@ fn read_capture_settings(settings: &SettingsMap, region: &RegionConfig) -> Captu
         capture_region_x: region.capture_region_x,
         capture_region_y: region.capture_region_y,
         capture_offset_y: get_f64(settings, "capture_offset_y", 0.02),
+        overlap_min: get_f64(settings, "overlap_min", 0.0),
     }
 }
 
@@ -450,7 +631,7 @@ fn do_scroll_blocking(
     app_handle: &AppHandle,
     is_running: &Arc<AtomicBool>,
     scroll_count: i32,
-    hwnd: isize,
+    viewport: &VirtualViewport,
     margin_bottom: i32,
     margin_left: i32,
 ) -> AppResult<Option<()>> {
@@ -460,10 +641,8 @@ fn do_scroll_blocking(
     }
     emit_log(app_handle, "info", format!("执行滚轮滚动：向下滚动 {} 次", scroll_count));
 
-    let client_rect = game_window::get_client_rect(hwnd)
-        .map_err(|e| map_err_with_log(app_handle, e, "GET_CLIENT_RECT_FAILED", "获取客户区失败"))?;
-    let center_x = client_rect.left + client_rect.width / 2;
-    let center_y = client_rect.top + client_rect.height / 2;
+    let center_x = viewport.left + viewport.width / 2;
+    let center_y = viewport.top + viewport.height / 2;
 
     let is_running_clone = is_running.clone();
     input::do_scroll(scroll_count, center_x, center_y, || is_running_clone.load(Ordering::SeqCst));
@@ -473,7 +652,7 @@ fn do_scroll_blocking(
     }
 
     emit_log(app_handle, "info", "拖拽画面刷新...");
-    input::refresh_view(client_rect.left, client_rect.top, margin_bottom, margin_left);
+    input::refresh_view(viewport.left, viewport.top, margin_bottom, margin_left);
     emit_log(app_handle, "info", "滚轮滚动完成");
     Ok(Some(()))
 }
@@ -482,14 +661,13 @@ fn do_scroll_blocking(
 fn run_serpentine_loop(
     app_handle: &AppHandle,
     is_running: &Arc<AtomicBool>,
-    region: &RegionConfig,
     prep: PrepareResult,
     tile_tx: &mpsc::Sender<(u32, u32, image::RgbaImage)>,
 ) -> AppResult<()> {
-    let rows = region.grid_rows as u32;
-    let cols = region.grid_cols as u32;
+    let rows = prep.region.grid_rows as u32;
+    let cols = prep.region.grid_cols as u32;
     let total = rows * cols;
-    let drag_distance = (region.drag_x, region.drag_y);
+    let drag_distance = (prep.region.drag_x, prep.region.drag_y);
     let mut current: u32 = 0;
 
     emit_log(app_handle, "info",
@@ -523,7 +701,7 @@ fn run_serpentine_loop(
                 format!("下移：距离=({}, {}) 时长={:.3}s",
                     drag_distance.0, drag_distance.1, prep.settings.drag_duration));
             move_camera_blocking(
-                app_handle, input::CameraDirection::Down, drag_distance, prep.window_info.hwnd,
+                app_handle, input::CameraDirection::Down, drag_distance, &prep.window_info,
                 prep.settings.drag_margin_bottom, prep.settings.drag_margin_left,
                 prep.settings.drag_duration, prep.settings.stabilize_delay,
             );
@@ -555,7 +733,7 @@ fn capture_one_cell(
     }
 
     let img = match screenshot::capture_center_region(
-        prep.window_info.hwnd,
+        &prep.window_info.client_rect,
         prep.settings.capture_region_x,
         prep.settings.capture_region_y,
         prep.settings.capture_offset_y,
@@ -598,36 +776,33 @@ fn move_camera_in_row(
         format!("拖拽方向={:?} 距离=({}, {}) 时长={:.3}s",
             direction, drag_distance.0, drag_distance.1, prep.settings.drag_duration));
     move_camera_blocking(
-        app_handle, direction, drag_distance, prep.window_info.hwnd,
+        app_handle, direction, drag_distance, &prep.window_info,
         prep.settings.drag_margin_bottom, prep.settings.drag_margin_left,
         prep.settings.drag_duration, prep.settings.stabilize_delay,
     );
 }
 
-/// 同步执行相机移动（SendInput + 中键拖拽）
+/// 同步执行相机移动（SendInput + 中键拖拽），拖拽起止点限定在 16:9 有效视口内
 #[allow(clippy::too_many_arguments)]
 fn move_camera_blocking(
     app_handle: &AppHandle,
     direction: input::CameraDirection,
     drag_distance: (i32, i32),
-    hwnd: isize,
+    window_info: &WindowInfo,
     margin_bottom: i32,
     margin_left: i32,
     drag_duration: f64,
     stabilize_delay: f64,
 ) {
-    let client_rect = match game_window::get_client_rect(hwnd) {
-        Ok(r) => r,
-        Err(e) => {
-            // 获取客户区失败（窗口异常）时跳过本次移动并留痕，便于诊断错位截图
-            emit_log(app_handle, "warn",
-                format!("获取客户区失败，跳过 {:?} 移动: {}", direction, e.message));
-            return;
-        }
-    };
+    if !is_window_valid(window_info.hwnd) {
+        emit_log(app_handle, "warn",
+            format!("游戏窗口已失效，跳过 {:?} 移动", direction));
+        return;
+    }
+    let viewport = game_window::virtual_viewport(&window_info.client_rect);
     input::move_camera(
-        direction, drag_distance, client_rect.left, client_rect.top,
-        client_rect.width, client_rect.height,
+        direction, drag_distance, viewport.left, viewport.top,
+        viewport.width, viewport.height,
         margin_bottom, margin_left, drag_duration, stabilize_delay,
     );
 }
@@ -644,6 +819,47 @@ fn map_err_with_log<E: std::fmt::Display>(
     let error_msg = format!("{}: {}", msg, e);
     emit_log(app, "error", error_msg.clone());
     AppError::new(error_msg, code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combined_vertical_stitch_preserves_total_span_and_overlaps() {
+        let client = game_window::ClientRect { left: 0, top: 0, width: 1280, height: 1024 };
+        let viewport = game_window::virtual_viewport(&client);
+        let client_w = (1920.0 * viewport.scale_x).round() as i32;
+        let client_h = (1080.0 * viewport.scale_y).round() as i32;
+        for count in [0usize, 8usize] {
+            let mut derived = scroll_mode::derive_from_target(
+                client_w, client_h, &format!("{}次", count),
+                7200, 7200, 0.0, 0.6, 0.6,
+            )
+            .unwrap();
+            let old_step_y = ((derived.img_h as f64) * (1.0 - derived.overlap_y)).round() as i32;
+            let old_span = (derived.actual_rows - 1) as f64 * old_step_y as f64;
+            let old_total_drag_y = (derived.actual_rows - 1) as f64 * derived.drag_y as f64;
+            correct_combined_vertical_stitch(&mut derived, 0.0, &viewport, 0.6);
+
+            let tile_h_ref = 1080.0 * viewport.scale_by_height * 0.6;
+            let new_step_y = ((derived.img_h as f64) * (1.0 - derived.overlap_y)).round() as i32;
+            // overlap_y 现在是相对实际投影子图高度的比例，用实际高度换算回步长
+            let new_step_actual = (tile_h_ref * (1.0 - derived.overlap_y)).round() as i32;
+            assert!(new_step_actual > 0);
+            assert!(new_step_actual as f64 <= tile_h_ref + 1.0, "步长不能超过实际子图高度");
+            assert!(derived.overlap_y >= 0.0, "纵向重叠率必须非负");
+            let new_span = (derived.actual_rows - 1) as f64 * new_step_actual as f64;
+            assert!((new_span - old_span).abs() <= 20.0, "总跨度应保持不变: {old_span} vs {new_span}");
+            let new_total_drag_y = (derived.actual_rows - 1) as f64 * derived.drag_y as f64;
+            assert!(
+                (new_total_drag_y - old_total_drag_y).abs() / old_total_drag_y.max(1.0) < 0.03,
+                "总拖拽距离应保持: {old_total_drag_y} vs {new_total_drag_y}"
+            );
+            assert!(derived.actual_rows >= 2);
+            assert!(new_step_y >= 0);
+        }
+    }
 }
 
 fn is_window_valid(hwnd_raw: isize) -> bool {

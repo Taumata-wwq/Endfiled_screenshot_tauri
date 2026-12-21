@@ -78,6 +78,21 @@ export interface UpdateDownloadResult {
   source: string
 }
 
+/** 当前检测到的游戏窗口状态 */
+export interface GameWindowStatus {
+  found: boolean
+  title: string
+  page_title: string
+  browser_name: string
+  display_name: string
+  is_cloud: boolean
+  width: number
+  height: number
+  too_small: boolean
+  min_width: number
+  min_height: number
+}
+
 export interface CaptureSession {
   id?: number
   started_at: string

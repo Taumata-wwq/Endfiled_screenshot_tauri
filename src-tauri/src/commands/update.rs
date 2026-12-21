@@ -13,7 +13,8 @@ use crate::error::{AppError, AppResult};
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASE_API: &str =
-    "https://api.github.com/repos/Taumata-wwq/ZMD_prtsc_tauri/releases/latest";
+    "https://api.github.com/repos/Taumata-wwq/Endfiled_screenshot_tauri/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/Taumata-wwq/Endfiled_screenshot_tauri/releases";
 
 /// GitHub 下载失败时依次尝试的镜像前缀（格式：{mirror}/{github_url}）
 const DOWNLOAD_MIRRORS: &[&str] = &[
@@ -71,7 +72,7 @@ fn parse_version(raw: &str) -> Option<(u64, u64, u64)> {
 fn fetch_release_from(url: &str) -> AppResult<Value> {
     let output = curl_command()
         .args([
-            "-f",
+            "-fL",
             "--max-time",
             "20",
             "-H",
@@ -162,7 +163,7 @@ fn check_update_blocking() -> AppResult<UpdateCheckResult> {
         release_url: release
             .get("html_url")
             .and_then(Value::as_str)
-            .unwrap_or("https://github.com/Taumata-wwq/ZMD_prtsc_tauri/releases")
+            .unwrap_or(RELEASES_PAGE)
             .to_string(),
         release_notes: release
             .get("body")
@@ -186,7 +187,7 @@ fn download_from_url(url: &str, temp_path: &Path) -> Result<(), String> {
     let _ = fs::remove_file(temp_path);
     let output = curl_command()
         .args([
-            "-f",
+            "-fL",
             "--max-time",
             "900",
             "-o",

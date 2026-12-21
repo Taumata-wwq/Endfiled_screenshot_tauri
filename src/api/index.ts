@@ -15,6 +15,7 @@ import type {
   FileInfo,
   UpdateCheckResult,
   UpdateDownloadResult,
+  GameWindowStatus,
 } from '@/types'
 
 export async function listRegions(): Promise<RegionConfig[]> {
@@ -49,6 +50,23 @@ export async function deriveAllCounts(
   return invoke<AllCountsResult | null>('derive_all_counts', {
     clientW,
     clientH,
+    targetW,
+    targetH,
+    overlapMin: overlapMin ?? 0.0,
+    captureRegionX,
+    captureRegionY,
+  })
+}
+
+/** 按当前游戏窗口有效 16:9 视口推导 0-8 次参数（用于界面显示与实际执行一致） */
+export async function deriveEffectiveCounts(
+  targetW: number,
+  targetH: number,
+  overlapMin?: number,
+  captureRegionX?: number,
+  captureRegionY?: number,
+): Promise<AllCountsResult | null> {
+  return invoke<AllCountsResult | null>('derive_effective_counts', {
     targetW,
     targetH,
     overlapMin: overlapMin ?? 0.0,
@@ -218,12 +236,18 @@ export async function downloadUpdate(
   return invoke<UpdateDownloadResult>('download_update', { url, fileName })
 }
 
+/** 获取当前检测到的游戏窗口信息（含本地客户端与浏览器云游戏） */
+export async function getGameWindowStatus(): Promise<GameWindowStatus> {
+  return invoke<GameWindowStatus>('get_game_window_status')
+}
+
 export const api = {
   listRegions,
   upsertRegion,
   deleteRegion,
   listScrollModes,
   deriveAllCounts,
+  deriveEffectiveCounts,
   deriveRegionFromTarget,
   setSetting,
   getAllSettings,
@@ -242,4 +266,5 @@ export const api = {
   exportImage,
   checkUpdate,
   downloadUpdate,
+  getGameWindowStatus,
 }

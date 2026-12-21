@@ -12,6 +12,8 @@ export const zh: Record<string, string> = {
   'titlebar.themeToggleLight': '切换到浅色主题',
   'titlebar.themeToggleDark': '切换到深色主题',
   'titlebar.appName': '终末地截图工具',
+  'titlebar.disconnected': '未连接-请打开终末地或云终末地',
+  'titlebar.connected': '已连接-{target}',
 
   // 主导航
   'nav.capture': '截图',
@@ -21,6 +23,7 @@ export const zh: Record<string, string> = {
 
   // 截图视图
   'capture.waiting': '等待截图',
+  'capture.windowTooSmall': '检测到游戏画面尺寸 {width}×{height}，小于最小支持尺寸 {minWidth}×{minHeight}，请放大游戏窗口或切换全屏后再开始截图。',
   'capture.start': '开始',
   'capture.stop': '停止',
   'capture.startWithHotkey': '开始（F3）',
@@ -41,7 +44,28 @@ export const zh: Record<string, string> = {
   'capture.exporting': '正在保存...',
   'capture.exportDone': '保存完成',
   'capture.hint.title': '使用说明',
-  'capture.hint.items': '1. 调整游戏分辨率为 16:9\n2. 按 X 进入批量选择模式\n3. 向上滚轮到紧贴地面\n4. 将画面移动到左上角\n5. 截图时请勿移动鼠标',
+  'guide.title': '使用说明',
+  'guide.prev': '上一页',
+  'guide.next': '下一页',
+  'guide.close': '关闭',
+  'guide.done': '开始使用',
+  'guide.p1.title': '支持平台与分辨率要求',
+  'guide.p1.body': '支持本地终末地与浏览器云终末地。\n\n使用前请将本地或云终末地的游戏窗口画面设置为不小于 1280×720 的任意比例分辨率；若画面任意一边小于 1280×720，界面会给出提示并阻止开始截图。',
+  'guide.p1.note': '云终末地：截图前会临时把游戏画面调整为 16:9 的标准比例；如果画面宽高均超过 1920×1080，会自动缩小到 1920×1080 后再截图，截图完成后恢复原始窗口大小。',
+  'guide.p2.title': '区域与截图参数',
+  'guide.p2.body': '在左侧可以选择预设区域，也可以选择自定义截图区域自行探索需要截图的范围。\n\n滚动次数表示截图时自动向远离地面的方向滚动的次数。滚动次数越小，最终截图越精致、画面中的细小文字和图标越清晰，但需要的截图次数与时间也越久；滚动次数越大则相反。\n\n非自定义状态下网格大小由程序自动计算，无需手动填写；仅自定义模式允许修改网格行列。\n\n截取范围用于截取画面中心多大范围的画面，以裁掉周围多余的界面。由于存在 3D 透视，截取范围较大时拼接后可能出现管道错位、名称或图标显示不全，可自行调整到合适位置；但滚动次数较大时，过小的截取范围也可能导致最终基建截图不完整。',
+  'guide.p2.note': '输出格式：PNG 相对较大但无损，推荐使用 JPG 质量 90-95，清晰度与 PNG 基本接近且体积更小。',
+  'guide.p3.title': '开始截图前的准备',
+  'guide.p3.body': '请先将视角移动到紧贴地面的位置，再移动到整个基建的最左上角，直到无法继续移动为止。\n\n按 X 进入批量选择模式，然后按下开始按钮或 F3 启动截图。',
+  'guide.p3.note': '提示：在截图自动移动过程中请不要移动鼠标，也不要切换窗口。',
+  'guide.p4.title': '裁剪与查看细节',
+  'guide.p4.body': '截图完成后，可在右侧预览图中使用鼠标左键进行裁剪编辑：\n\n• 按住鼠标中键（或空格 + 左键）拖动，可移动整个画面\n• 按住左键选择裁剪区域，拖动选区或边角调整大小\n• 滚动鼠标滚轮缩放画面，便于放大查看细节',
+  'guide.p5.title': '历史记录',
+  'guide.p5.body': '在历史记录页面可以选择之前的截图进行查看。\n\n双击图片可以直接打开图片；也可以打开截图文件或原图文件夹进行查看。\n\n右键图片还支持复制，以及将图片重新送入主界面进行裁剪。',
+  'guide.p6.title': '数据管理',
+  'guide.p6.body': '在数据管理页面可以自定义新的截图区域，并自行探索适合该区域的 Target 值。\n\n调整后可实时查看推导出的网格、拖拽距离与重叠率，确保截图范围符合预期。',
+  'guide.p7.title': '设置与常见问题',
+  'guide.p7.body': '设置中的延迟参数用于调整截图时的等待时间；如果配置较低、截图过程中出现轻微卡顿导致部分错位，可以适当增大延迟。\n\n拖拽设置中的横向与纵向边距用于避开窗口边角处的圆角；如果游戏窗口圆角较大，可自行调节两项数值直到避开圆角位置。\n\n在设置中还可以修改输出文件的保存目录与文件命名方式。',
   'capture.stitching': '正在拼接 {count} 张截图...',
   'capture.clearLogs': '清空日志',
   'capture.noLogs': '暂无日志',
@@ -54,6 +78,11 @@ export const zh: Record<string, string> = {
   'settings.captureRegionHint': '截取屏幕中央区域的比例（20%-75%，默认 62.6%/64.8%）。调整后会自动同步修正各滚动档位的实际 target，并重算网格行列、拖拽距离与重叠率，保持输出完整、减少拼接瑕疵。',
   'settings.delayGroup': '延迟参数',
   'settings.dragGroup': '拖拽设置',
+
+
+
+
+
   'settings.outputGroup': '输出目录',
   'settings.about': '关于',
   'settings.language': '语言',

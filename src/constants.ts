@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.3.0'
+export const APP_VERSION = 'v3.3.1'
 
 /** 截取范围默认值（与后端 scroll_mode::CAPTURE_REGION_X/Y 保持一致） */
 export const CAPTURE_REGION_DEFAULTS = {

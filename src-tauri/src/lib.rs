@@ -71,7 +71,9 @@ pub fn run() {
             commands::config::delete_region,
             commands::config::list_scroll_modes,
             commands::config::derive_all_counts,
+            commands::config::derive_effective_counts,
             commands::config::derive_region_from_target,
+            commands::config::get_game_window_status,
             // settings
             commands::settings::set_setting,
             commands::settings::get_all_settings,

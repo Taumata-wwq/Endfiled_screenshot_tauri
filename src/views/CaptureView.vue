@@ -80,6 +80,15 @@
         </div>
       </header>
 
+      <div v-if="windowStatus?.found && windowStatus.too_small" class="window-warning" role="alert">
+        {{ t('capture.windowTooSmall', {
+          width: windowStatus.width,
+          height: windowStatus.height,
+          minWidth: windowStatus.min_width,
+          minHeight: windowStatus.min_height,
+        }) }}
+      </div>
+
       <div class="capture-preview">
         <PreviewCropper
           v-if="previewUrl"
@@ -127,25 +136,17 @@
       </div>
     </section>
 
-    <div v-if="helpOpen" class="modal-overlay" @click.self="closeHelp">
-      <div class="modal-dialog">
-        <h3 class="modal-title">{{ t('capture.hint.title') }}</h3>
-        <pre class="modal-help-text">{{ t('capture.hint.items') }}</pre>
-        <div class="modal-actions">
-          <button type="button" class="action-btn btn-primary modal-confirm-btn" @click="closeHelp">
-            {{ t('common.confirm') }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <UsageGuideModal v-if="helpOpen" @close="closeHelp" />
   </div>
 </template>
 
 <script setup lang="ts">
 // CaptureView：预览区集成 PreviewCropper（拖拽/缩放/四角调整），保存直接写入 screenshot_folder
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import ConfigPanel from '@/components/capture/ConfigPanel.vue'
+import { useGameWindowStore } from '@/stores/gameWindow.store'
 import PreviewCropper from '@/components/capture/PreviewCropper.vue'
+import UsageGuideModal from '@/components/capture/UsageGuideModal.vue'
 import { useCaptureStore } from '@/stores/capture.store'
 import { useConfigStore } from '@/stores/config.store'
 import { useSettingsStore } from '@/stores/settings.store'
@@ -160,6 +161,15 @@ const historyStore = useHistoryStore()
 const { t } = useI18n()
 
 const cropperRef = ref<InstanceType<typeof PreviewCropper> | null>(null)
+
+/** 游戏窗口尺寸检测：任意一边小于 1280×720 时在界面内提示 */
+const gameWindowStore = useGameWindowStore()
+const windowStatus = computed(() => gameWindowStore.status)
+
+onMounted(() => {
+  gameWindowStore.start()
+  void gameWindowStore.refresh()
+})
 
 /** PreviewCropper 正在导出时禁用按钮 */
 const cropperBusy = computed<boolean>(() => cropperRef.value?.isExporting ?? false)
@@ -550,6 +560,16 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   color: #ffffff;
 }
 
+.window-warning {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .capture-preview {
   flex: 1;
   display: flex;
@@ -583,53 +603,5 @@ const { width: leftWidth, onMouseDown: onSplitterMouseDown } = useSplitter({
   margin: 0;
 }
 
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
 
-.modal-dialog {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 20px;
-  min-width: 360px;
-  max-width: 460px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-}
-
-.modal-title {
-  margin: 0 0 12px 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.modal-help-text {
-  margin: 0 0 16px 0;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  word-break: break-word;
-  user-select: text;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.modal-confirm-btn {
-  height: 26px;
-  padding: 0 12px;
-  font-size: 12px;
-}
 </style>

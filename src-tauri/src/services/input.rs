@@ -46,9 +46,15 @@ fn calc_drag_coords(
     margin_bottom: i32,
     margin_left: i32,
 ) -> ((i32, i32), (i32, i32)) {
-    // 约束拖拽距离：起始边距 + 拖拽距离不得超出窗口最小边界（1280×720）
-    let dx = (drag_distance.0).min(DRAG_REACH_MAX_X - margin_left).max(0);
-    let dy = (drag_distance.1).min(DRAG_REACH_MAX_Y - margin_bottom).max(0);
+    // 约束拖拽距离：起止点都需落在有效视口内（保留边距与 2px 安全余量）
+    let max_dx = (client_w - margin_left - 2)
+        .min(DRAG_REACH_MAX_X - margin_left)
+        .max(0);
+    let max_dy = (client_h - margin_bottom - 2)
+        .min(DRAG_REACH_MAX_Y - margin_bottom)
+        .max(0);
+    let dx = drag_distance.0.min(max_dx).max(0);
+    let dy = drag_distance.1.min(max_dy).max(0);
 
     // 横向拖拽贴近底边；纵向拖拽沿用顶部锚点（与旧逻辑一致）
     let bottom_y = client_top + client_h - margin_bottom;

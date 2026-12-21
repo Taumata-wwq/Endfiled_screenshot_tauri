@@ -17,6 +17,18 @@
       />
     </div>
 
+    <div
+      class="tb-status"
+      :class="{ connected: gameWindowStore.status?.found }"
+      data-tauri-drag-region
+      :title="connectionText"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="tb-status-dot" />
+      <span class="tb-status-text">{{ connectionText }}</span>
+    </div>
+
     <div class="tb-drag-spacer" data-tauri-drag-region="" />
 
     <div class="tb-actions">
@@ -95,6 +107,7 @@ import {
   getAlwaysOnTop,
 } from '../../api/window'
 import { useSettingsStore } from '@/stores/settings.store'
+import { useGameWindowStore } from '@/stores/gameWindow.store'
 import { useI18n } from '@/composables/useI18n'
 import type { AppSettings } from '@/types'
 import ColorPicker from '@/components/ColorPicker.vue'
@@ -102,7 +115,17 @@ import { adjustColor } from '@/utils/color'
 import { APP_VERSION } from '@/constants'
 
 const settingsStore = useSettingsStore()
+const gameWindowStore = useGameWindowStore()
 const { t } = useI18n()
+
+/** 标题栏居中连接状态文本 */
+const connectionText = computed(() => {
+  const status = gameWindowStore.status
+  if (!status?.found) {
+    return t('titlebar.disconnected')
+  }
+  return t('titlebar.connected', { target: status.display_name || status.title })
+})
 
 const alwaysOnTop = ref(false)
 
@@ -177,6 +200,7 @@ async function onClose() {
 
 <style scoped>
 .titlebar {
+  position: relative;
   display: flex;
   align-items: center;
   height: 36px;
@@ -188,6 +212,43 @@ async function onClose() {
   user-select: none;
   -webkit-user-select: none;
   flex-shrink: 0;
+}
+
+.tb-status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(460px, calc(100% - 420px));
+  min-width: 0;
+  padding: 0 8px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tb-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.tb-status.connected {
+  color: var(--text-secondary);
+}
+
+.tb-status.connected .tb-status-dot {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+.tb-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tb-title {

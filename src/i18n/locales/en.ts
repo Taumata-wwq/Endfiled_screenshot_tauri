@@ -12,6 +12,8 @@ export const en: Record<string, string> = {
   'titlebar.themeToggleLight': 'Switch to light theme',
   'titlebar.themeToggleDark': 'Switch to dark theme',
   'titlebar.appName': 'Endfield Screenshot Tool',
+  'titlebar.disconnected': 'Not connected - Open Endfield or Endfield Cloud',
+  'titlebar.connected': 'Connected - {target}',
 
   // Main navigation
   'nav.capture': 'Capture',
@@ -21,6 +23,7 @@ export const en: Record<string, string> = {
 
   // Capture view
   'capture.waiting': 'Waiting for capture',
+  'capture.windowTooSmall': 'Detected game area {width}×{height}, smaller than the minimum supported {minWidth}×{minHeight}. Enlarge the game window or use fullscreen before capturing.',
   'capture.start': 'Start',
   'capture.stop': 'Stop',
   'capture.startWithHotkey': 'Start (F3)',
@@ -41,7 +44,28 @@ export const en: Record<string, string> = {
   'capture.exporting': 'Saving...',
   'capture.exportDone': 'Save complete',
   'capture.hint.title': 'Instructions',
-  'capture.hint.items': '1. Set game resolution to 16:9\n2. Press X to enter batch selection mode\n3. Scroll up to ground level\n4. Move view to top-left corner\n5. Do not move mouse during capture',
+  'guide.title': 'Instructions',
+  'guide.prev': 'Previous',
+  'guide.next': 'Next',
+  'guide.close': 'Close',
+  'guide.done': 'Get Started',
+  'guide.p1.title': 'Supported Platforms & Resolution',
+  'guide.p1.body': 'Supports both the local Endfield client and Endfield Cloud in a browser.\n\nBefore capturing, make sure the local or cloud game window is at least 1280×720 in any aspect ratio. If either dimension is below 1280×720, the app will show a warning and prevent starting capture.',
+  'guide.p1.note': 'Endfield Cloud: before capture, the page is temporarily adjusted to a 16:9 game area. If both dimensions exceed 1920×1080, it is scaled down to 1920×1080 before capture, then the original browser window size is restored.',
+  'guide.p2.title': 'Regions & Capture Parameters',
+  'guide.p2.body': 'Choose a preset region on the left, or use a custom capture region to explore the area you need.\n\nScroll count means how many times the camera automatically scrolls away from the ground. A smaller scroll count produces a more detailed final image with clearer small text and icons, but requires more screenshots and time; a larger count does the opposite.\n\nFor non-custom regions the grid size is calculated automatically and does not need to be entered manually. Only custom mode allows editing rows and columns.\n\nCapture region controls how much of the center of the screen is captured, cropping out surrounding game UI. Due to 3D perspective, a large capture region may cause pipe misalignment or incomplete names/icons after stitching; adjust it to a suitable value. With a large scroll count, a capture region that is too small may also make the final base screenshot incomplete.',
+  'guide.p2.note': 'Output format: PNG is lossless but large. JPG quality 90-95 is recommended and is visually very close to PNG with a smaller file size.',
+  'guide.p3.title': 'Before Starting Capture',
+  'guide.p3.body': 'Move the camera close to the ground first, then move to the top-left corner of the entire base until it cannot move further.\n\nPress X to enter batch selection mode, then click Start or press F3 to begin capturing.',
+  'guide.p3.note': 'Tip: do not move the mouse or switch windows while the capture is automatically moving the camera.',
+  'guide.p4.title': 'Crop & Inspect Details',
+  'guide.p4.body': 'After capture, use the left mouse button on the preview image on the right to crop and edit:\n\n• Hold the middle mouse button (or Space + left button) and drag to pan the whole image\n• Hold the left button to select a crop region, drag it or its handles to resize\n• Use the mouse wheel to zoom in and inspect details',
+  'guide.p5.title': 'History',
+  'guide.p5.body': 'Open the History page to view previous screenshots.\n\nDouble-click an image to open it directly, or open the screenshot file or original image folder for viewing.\n\nRight-click an image to copy it, or send it back to the main view for cropping.',
+  'guide.p6.title': 'Data Management',
+  'guide.p6.body': 'In Data Management you can create custom capture regions and explore suitable Target values for them.\n\nThe derived grid, drag distances and overlap are updated live so you can verify the capture range.',
+  'guide.p7.title': 'Settings & Troubleshooting',
+  'guide.p7.body': 'Delay settings adjust the waiting time during capture. On a slower PC, if slight stuttering causes misalignment, try increasing the delay.\n\nThe horizontal and vertical drag margins avoid rounded window corners. If the game window has large rounded corners, adjust these values until the corners are avoided.\n\nYou can also change the output folder and file naming in Settings.',
   'capture.stitching': 'Stitching {count} screenshots...',
   'capture.clearLogs': 'Clear Logs',
   'capture.noLogs': 'No logs',
@@ -54,6 +78,11 @@ export const en: Record<string, string> = {
   'settings.captureRegionHint': 'Portion of the centered screen area to capture (20%-75%, default 62.6%/64.8%). Changing it automatically adjusts the effective target for each scroll mode and re-derives grid, drag distances and overlaps to keep the stitched result complete and seamless.',
   'settings.delayGroup': 'Delay',
   'settings.dragGroup': 'Drag',
+
+
+
+
+
   'settings.outputGroup': 'Output Folder',
   'settings.about': 'About',
   'settings.language': 'Language',

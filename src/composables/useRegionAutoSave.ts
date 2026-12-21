@@ -29,7 +29,10 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
   const { selectedBaseName, selectedBaseRegion, editTargetW, editTargetH, withRefresh } = deps
   const settingsStore = useSettingsStore()
 
+  /** 界面展示用：按当前游戏窗口有效视口适配后的结果，与实际拖拽/网格一致 */
   const allCountsResult = ref<AllCountsResult | null>(null)
+  /** 落库用：1920×1080 参考推导结果，保持数据库口径稳定 */
+  const referenceCountsResult = ref<AllCountsResult | null>(null)
   let skipAutoSave = false
   let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -42,11 +45,19 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
     ]
   }
 
-  /** 调用后端推导 0-8 次数据（带入当前截取范围，后端同步重算网格/拖拽/重叠） */
-  async function requestDerive(w: number, h: number): Promise<AllCountsResult | null> {
+  /** 同时请求参考推导（落库）与有效视口推导（界面显示） */
+  async function requestDerive(
+    w: number,
+    h: number,
+  ): Promise<{ reference: AllCountsResult | null; display: AllCountsResult | null }> {
     const overlapMin = settingsStore.settings?.overlap_min ?? 0.0
     const [rx, ry] = currentCaptureRegion()
-    return deriveAllCounts(CLIENT_W, CLIENT_H, w, h, overlapMin, rx, ry)
+    const referencePromise = deriveAllCounts(CLIENT_W, CLIENT_H, w, h, overlapMin, rx, ry)
+    const displayPromise = api
+      .deriveEffectiveCounts(w, h, overlapMin, rx, ry)
+      .catch(() => null)
+    const [reference, display] = await Promise.all([referencePromise, displayPromise])
+    return { reference, display }
   }
 
   /** 将当前推导结果落库（写入 0次 记录） */
@@ -88,7 +99,7 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
     if (!autoSaveTimer) return
     clearTimeout(autoSaveTimer)
     autoSaveTimer = null
-    const pending = allCountsResult.value
+    const pending = referenceCountsResult.value
     if (pending && selectedBaseRegion.value) {
       void saveExisting(pending)
     }
@@ -99,12 +110,15 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
     skipAutoSave = true
   }
 
-  /** 同步重新推导 allCountsResult（不经过 watch，不触发自动保存） */
+  /** 同步重新推导界面数据（不经过 watch，不触发自动保存） */
   async function rederive() {
     if (editTargetW.value > 0 && editTargetH.value > 0) {
       try {
-        allCountsResult.value = await requestDerive(editTargetW.value, editTargetH.value)
+        const { reference, display } = await requestDerive(editTargetW.value, editTargetH.value)
+        referenceCountsResult.value = reference
+        allCountsResult.value = display ?? reference
       } catch {
+        referenceCountsResult.value = null
         allCountsResult.value = null
       }
     }
@@ -115,18 +129,22 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
     [editTargetW, editTargetH],
     async ([w, h]) => {
       if (w <= 0 || h <= 0) {
+        referenceCountsResult.value = null
         allCountsResult.value = null
         return
       }
       const wasSkip = skipAutoSave
       skipAutoSave = false
       try {
-        allCountsResult.value = await requestDerive(w, h)
+        const { reference, display } = await requestDerive(w, h)
+        referenceCountsResult.value = reference
+        allCountsResult.value = display ?? reference
         if (!wasSkip && selectedBaseName.value && selectedBaseRegion.value) {
-          scheduleAutoSave(allCountsResult.value)
+          scheduleAutoSave(reference)
         }
       } catch (e) {
         console.error('[DataManageView] deriveAllCounts 失败:', e)
+        referenceCountsResult.value = null
         allCountsResult.value = null
       }
     },
@@ -143,12 +161,15 @@ export function useRegionAutoSave(deps: RegionAutoSaveDeps) {
       const h = editTargetH.value
       if (w <= 0 || h <= 0) return
       try {
-        allCountsResult.value = await requestDerive(w, h)
+        const { reference, display } = await requestDerive(w, h)
+        referenceCountsResult.value = reference
+        allCountsResult.value = display ?? reference
         if (selectedBaseName.value && selectedBaseRegion.value) {
-          scheduleAutoSave(allCountsResult.value)
+          scheduleAutoSave(reference)
         }
       } catch (e) {
         console.error('[DataManageView] 截取范围变化后推导失败:', e)
+        referenceCountsResult.value = null
         allCountsResult.value = null
       }
     },
