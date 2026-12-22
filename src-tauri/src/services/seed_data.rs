@@ -68,7 +68,7 @@ pub fn default_regions() -> Vec<DefaultRegion> {
     vec![
         // 基建区域（布局参数由 target 推导生成）
         base_region("武陵-武陵城", "武陵", 10100, 10100),
-        base_region("武陵-旧水坝", "武陵", 8700, 8700),
+        base_region("武陵-旧水坝", "武陵", 8600, 8600),
         base_region("武陵-景玉谷", "武陵", 7200, 7200),
         base_region("武陵-首敦", "武陵", 7200, 7200),
         base_region("武陵-应龙关", "武陵", 7200, 7200),

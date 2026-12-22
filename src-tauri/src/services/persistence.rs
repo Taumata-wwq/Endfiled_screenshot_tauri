@@ -217,6 +217,20 @@ impl DbState {
                     r.target_w, r.target_h, r.sub_map.as_deref(), now, now
                 ],
             )?;
+            // 旧版本内置「旧水坝」target 由 8700 修正为 8600；仅迁移未被用户改动过的默认记录
+            if r.name == "武陵-旧水坝" {
+                conn.execute(
+                    "UPDATE region_config SET grid_rows = ?, grid_cols = ?, overlap_x = ?, overlap_y = ?, \
+                     drag_x = ?, drag_y = ?, target_w = ?, target_h = ?, updated_at = ? \
+                     WHERE name = ? AND category = ? AND aspect_ratio = '16:9' AND scroll_mode = ? \
+                     AND target_w = 8700 AND target_h = 8700",
+                    params![
+                        r.grid_rows, r.grid_cols, r.overlap_x, r.overlap_y,
+                        r.drag_x, r.drag_y, r.target_w, r.target_h, now,
+                        r.name.as_str(), r.category.as_str(), r.scroll_mode.as_str()
+                    ],
+                )?;
+            }
         }
         Ok(())
     }
